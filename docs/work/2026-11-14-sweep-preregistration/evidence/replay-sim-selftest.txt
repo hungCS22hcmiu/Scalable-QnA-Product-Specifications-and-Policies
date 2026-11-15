@@ -1,0 +1,3 @@
+validation questions with a vector: 622 of 622
+T1 logged similarity reproduced on 346 candidates: max |difference| = 0.00000, above 0.005: 0
+T2 replay finds the logged candidate (or none, as logged) on 462 of 606 requests; disagreements (replay none, log none): {(False, True): 138, (False, False): 6}

@@ -1,0 +1,9 @@
+Look 2b on the gate-on run 2026-11-15T01-25-39_cfg4_gate-on-explore (tau 0.85, SUPPORT_GATE=on). Counts only; citable: no.
+Judge pass: 333 rows (237 candidates, 96 controls), 112 CORRECT, 221 INCORRECT, 0 UNPARSED.
+Pressure during the pass: 1 at all 32 samples, never 4. 02:04:08 to 02:11:58 +0700.
+
+C0 control: 96 of 96 real hits get the verdict that records.jsonl holds.
+
+C1: same-product candidates with similarity >= 0.85, gate passed (served) against gate refused (its own SUPPORT refusals).
+  absolute (judged INCORRECT): passed 40/96 = 0.417, refused 28/71 = 0.394; refused - passed = -0.022
+  cache-added a':              passed 17/96 = 0.177, refused 8/71 = 0.113; refused - passed = -0.064

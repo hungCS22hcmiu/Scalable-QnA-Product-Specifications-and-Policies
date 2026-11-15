@@ -1,17 +1,21 @@
 # Metric definitions and counting rules
 
-**Status:** `counting-v1` · **Dated:** 2026-11-01 · **Owner:** thesis author · **Item:** 5.1 (the metric-definition
-part of P1, `decisions.md`)
+**Status:** `counting-v3` · **Dated:** 2026-11-15 (`counting-v2`: 2026-11-15; `counting-v1`: 2026-11-01) · **Owner:**
+thesis author · **Item:** 5.1 (the metric-definition part of P1, `decisions.md`); 6.1 for v2 and v3
+**v2 changes M08 only** (ADR-032): the headline false-hit rate counts the error the cache adds (form a′), and absolute
+M08 stays printed beside it. Numbers counted before 2026-11-15 are `counting-v1` and stay readable as v1.
+**v3 adds M22 only** (the reuse oracle; item 6.1, review change 1): a v2 count is a v3 count.
 **Companion to:** `interfaces.md` §H (the record) and §I (the manifest and the judge's output),
-`Final_Proposal.md` §9.1–§9.2 (the metric rows), `preregistration.md`, ADR-022.
+`Final_Proposal.md` §9.1–§9.2 (the metric rows), `preregistration.md`, ADR-022, ADR-032.
 
 **What this is.** `Final_Proposal.md` §9.1 says the counting rules for every metric must exist before Phase 5 produces
 its first artefact. This file is that record. It has one entry for each of the 17 metric rows of §9.1 (6 rows, M01–M06)
-and §9.2 (11 rows, M07–M17), and four more: μ_gen (M18), μ_hit (M19), the miss-path error rate (M20) and judge agreement (M21). It was
-written before the judge's first verdict.
+and §9.2 (11 rows, M07–M17), and five more: μ_gen (M18), μ_hit (M19), the miss-path error rate (M20), judge agreement (M21) and the
+reuse oracle (M22). It was written before the judge's first verdict; M21 and M22 were added later and say when.
 
-**Version.** These rules are `counting-v1`. A run, a table or a figure names the version it used. A change after any
-number was counted with these rules is `counting-v2`, with its own date. This version is never edited to fit a result.
+**Version.** These rules are `counting-v3` (2026-11-15). They are `counting-v1` (2026-11-01) except for M08 (v2) and
+M22 (v3, new). A run, a table or a figure names the version it used. A change after any number was counted with these rules is the next
+version, with its own date. This version is never edited to fit a result.
 
 **How to read an entry.** Each entry has the same six parts.
 - **Claim:** what the metric exists to settle. A metric that proves nothing is removed, not reported (§9.1).
@@ -118,6 +122,7 @@ reported apart, as counts and as rates, and never added into one number.
 | M19 | μ_hit | §9.1 (text) | `raw/`, k6 | no | 7.2 |
 | M20 | Miss-path error rate | — | `judge/records.jsonl` | **yes** | now, config 4 |
 | M21 | Judge agreement (item 5.2) | — | `ablation/`, `judge/verdicts.jsonl` | **yes** | 5.2 |
+| M22 | Reuse against the label oracle | — | `raw/`, the workload file | no | now, config 4; 6.2 |
 
 ---
 
@@ -234,28 +239,48 @@ reported apart, as counts and as rates, and never added into one number.
 
 ### M08 — False-hit rate (headline)
 
-*Added 2026-11-12 (ADR-026, item 5.3). It adds a number beside the judged rate; no rule above changes.*
+*Added 2026-11-12 (ADR-026, item 5.3): a corrected rate beside the judged one. **Amended 2026-11-15 (ADR-032, item
+6.1, `counting-v2`):** the headline is the error the cache adds (form a′). Absolute M08 stays, printed beside it.*
 
 - **Claim:** S3 correctness (RQ2). The cost of caching in wrong answers. The headline claim fails if the rule cannot
-  hold δ. δ = 5 % is final (ADR-026): it was fixed against the judge's measured error (item 5.3).
-- **Formula:** false-hit rate = `k / n`. `k` is the judged hits with verdict `INCORRECT`. `n` is the judged hits: hits
-  with verdict `CORRECT` or `INCORRECT` (`UNPARSED` leaves both).
+  hold δ. δ = 5 % is final (ADR-026): it was fixed against the judge's measured error (item 5.3). The headline counts
+  only the error the rule adds, because the thesis claims a reuse rule and the generator is frozen (ADR-032).
+- **Formula, the headline (a′).** Over the judged hits of a point (`TIER1_HIT` or `TIER2_HIT`, verdict `CORRECT` or
+  `INCORRECT`):
+  - `n` is the judged hits.
+  - `E` is the hits whose entry's MISS was judged `CORRECT`, or `UNPARSED` (counted as right: conservative).
+  - `k′` is the hits in `E` judged `INCORRECT`, whatever their R7 layer.
+  - **Judged a′** = `k′ / n`.
+  - The entry's MISS is found through the judge record's `entry_miss_request_id`, never through `entry_id`. So a Tier-1
+    hit is charged to the entry it copies (R7).
+  - **Corrected a′** (ADR-032): `corrected_rate(k′, |E|, floor.hits)`, which is ADR-026's method applied inside `E`,
+    then multiplied by `|E| / n`. Its interval is scaled the same way. `corrected_rate` is
+    `noise_floor.corrected_rate`. Golden values: `k′` 18, `|E|` 74, `n` 88 gives 0.1507; `k′` 22, `|E|` 80, `n` 94
+    gives 0.1971.
+- **Formula, absolute M08 (kept; the `counting-v1` rule).** `k / n`. `k` is the judged hits with verdict `INCORRECT`.
+  `n` is the judged hits: hits with verdict `CORRECT` or `INCORRECT` (`UNPARSED` leaves both).
   - Every wrong hit counts, whatever its layer. An inherited error and a retrieval error are wrong answers too: the
     user gets a wrong answer either way.
-  - Printed beside it, always: the count of `k` in each layer (R7: `retrieval`, `inherited`, `reuse`, `undecided`),
-    the `UNPARSED` count, and M20, the miss-path error rate, as the baseline.
   - **Corrected rate** (ADR-026), printed beside the judged rate: `corrected = (k/n − FA) / (1 − MI − FA)`, clipped to
     [0, 1]. `k` and `n` are the ones above. `FA` and `MI` are `judge-v1`'s false-alarm and miss rates on hits against
     the author, the `hits` block of `ablation/floor.json` (`make ablation-floor`; 7/52 and 7/27 on the cost run). The
     value before the clip is kept as `unclipped`. The code is `noise_floor.corrected_rate`.
+- **Printed beside the headline, always:** absolute M08 (judged and corrected), the count of `k` in each layer (R7:
+  `retrieval`, `inherited`, `reuse`, `undecided`), the `UNPARSED` count, `|E|`, and M20, the miss-path error rate, as
+  the baseline.
+- **Cross-check (b).** The paired difference against configuration 1, by `qa_id`: `mean([hit wrong] − [config-1
+  answer wrong])`, with the discordant counts and Newcombe's paired interval (method 10, 95 %). Item 6.2 prints it,
+  because it needs a configuration-1 run. It is a cross-check and never the headline (ADR-032).
 - **Filter:** `mutation: off`. One cell per row. Per stratum and over all strata. The `answerable: false` queries are
-  their own row (R6). Tuned on `validation`, reported on `test` (R2). The operating point `(τ, …)` is named.
-- **Denominator:** judged hits.
-- **Interval:** Wilson, for the judged rate.
+  their own row (R6). Tuned on `validation`, reported on `test` (R2). The operating point `(τ, …)` is named. The
+  headline and absolute M08 take the same filter.
+- **Denominator:** judged hits, for both. The headline's correction runs on `|E|` and is then scaled back to `n`.
+- **Interval:** Wilson, for the judged rates (judged a′ is `k′` of `n`).
   - **The corrected rate's interval** is the min and max of the clipped formula over the 8 corners of a box: the
     Wilson interval of each of `k/n`, `FA` and `MI`, at `z` = 2.394 (95 % shared over three intervals: Bonferroni).
-    The formula is monotone in each rate while the denominator is positive, so the corners hold the extremes. Joint
-    coverage is at least 95 %, so the interval is conservative.
+    For the headline the same box is built on `k′` of `|E|`, and the result is multiplied by `|E| / n`. The formula is
+    monotone in each rate while the denominator is positive, so the corners hold the extremes. Joint coverage is at
+    least 95 %, so the interval is conservative.
   - It is refused when `1 − MI − FA` is not positive at a corner. It is `consistent: false`, with no corrected rate
     and no interval (never `[0, 0]`), when the judged interval lies wholly below `FA`'s lower end or wholly above
     `1 − MI_lo`: the data then contradict the floor.
@@ -263,10 +288,11 @@ reported apart, as counts and as rates, and never added into one number.
     the upper end of its corrected interval is ≤ 0.05. With the cost run's floor no point can be certified, so the
     thesis says "holds δ", never "certified".
   - **Worked value:** 165 of 1000 judged `INCORRECT` gives 0.0501 [0, 0.3038].
-  - The correction assumes the floor holds at every point, configuration and stratum. It was measured at
-    configuration 4, τ 0.85 only (ADR-026).
+  - The correction assumes the floor holds at every point, configuration and stratum, and for the headline inside
+    `E`. It was measured at configuration 4, τ 0.85 only, over all hits (ADR-026, ADR-032).
 - **Cells:** configurations 2–5, `mutation: off` (configuration 2 has Tier-1 hits only). **Data:** the judge harness
-  builds the verdicts and layers now, for configuration 4. Item 6.2 runs the other cells, and they wait for item 6.0.
+  builds the verdicts and layers now, for configuration 4. Item 6.1 builds `point_metrics.py`, which counts both
+  forms. Item 6.2 runs the other cells, and they wait for item 6.0.
 
 ### M09 — Hit-path p95
 
@@ -497,3 +523,32 @@ above changes.*
 - **Cells:** configuration 4, `mutation: off`, `citable: no`. **Limit:** one labeller and no inter-rater check; the
   overall and per-bucket agreements compare the same two labellers. **Data:** item 5.2 builds it, in
   `ablation/` (`labels.jsonl`, `refcheck.jsonl`, `scores.json`).
+
+### M22 — Reuse against the label oracle
+
+*Added 2026-11-15 (item 6.1, review change 1; `counting-v3`). It adds a metric; no rule above changes. It reads no
+verdict, so R5 does not apply to it.*
+
+- **Claim:** a judge-free view of each hit-or-miss decision, read against the workload's labels. It gives ρ (the share
+  of requests that should hit), recall, precision and the false misses by their logged cause. It is printed beside M07
+  and M08 at every point. `select_point` never reads it, so Entries 9–14 of `preregistration.md` and the objective are
+  unchanged. Reading should-hit from the judge's verdicts would bring back the judge's noise this view avoids.
+- **Formula, the oracle.** Records are sorted by `ts`, not by file order. *Served* is R4's: `cache` ∈ {`MISS`,
+  `TIER1_HIT`, `TIER2_HIT`}. Each served record joins to exactly one workload query by `(query_raw, product_id or "")`,
+  the rule `point_metrics.slice_members` uses; no match, or two, stops with an error naming the record. The key is
+  `(cluster_id, product_id)`. A served record **should hit** when an earlier served record has the same key, and
+  **should miss** otherwise. The same cluster on another product is should-miss in both lanes (ADR-024's namespaces;
+  conservative). A record that was not served is counted beside and never makes a later one should-hit.
+- **Formula, counts.** Over the run and per `query_lane` and per stratum: `n` served; `S` should-hit; `H` hits; `TP` =
+  hits that should hit; `FM` = should-hit MISSes, by `refusal_cause` as logged (null kept as its own value); label
+  false hits = hits that should miss, split into same product (another cluster) and another product. ρ = `S/n`,
+  h = `H/n`, recall = `TP/S`, precision = `TP/H`, each with Wilson on its own `k` and `n`; a rate with `n` = 0 is null.
+  One check line: `H − S`, since h > ρ is reachable only through label false hits.
+- **Filter:** one cell per row (R1). The run is read whole, and again per `query_lane` and per stratum.
+  The split of a label false hit finds the hit's entry by R7's rule: the MISS record with the same `entry_id`.
+- **Denominator:** `n` for ρ and h, `S` for recall, `H` for precision.
+- **Interval:** Wilson (R8), on each rate's own `k` and `n`.
+- **Cells:** the cells M07 reports. **Data:** `experiments/scripts/reuse_oracle.py`
+  (`make reuse-oracle`), for any run now. Entry 18 of `preregistration.md` holds the file's sha256.
+- **Limits.** The clusters were built (ADR-013), so the labels are a proxy: a label false hit can be judged right (two
+  clusters can ask one thing). It says nothing about whether an answer is right; that is M08.

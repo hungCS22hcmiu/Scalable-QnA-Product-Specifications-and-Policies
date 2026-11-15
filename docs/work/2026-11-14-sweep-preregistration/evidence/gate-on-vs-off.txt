@@ -1,0 +1,17 @@
+Gate-on look run against the arm-off run, both at tau 0.85, validation, citable: no.
+                                                 gate off                gate on
+run                                -11-14T01-43-29_cfg4_scope-off T01-25-39_cfg4_gate-on-explore
+requests                                              606                    606
+hits (total)                                          180                     96
+misses                                                426                    510
+hit rate                                            0.297                  0.158
+a' k' / E / n                                  22/115/180               17/70/96
+a' judged                                  22/180 = 0.122          17/96 = 0.177
+a' corrected                                       0.0597                 0.1302
+a' interval                                 [0.0, 0.3322]          [0.0, 0.5223]
+absolute M08 judged                        71/180 = 0.394          40/96 = 0.417
+absolute M08 corrected                             0.4287                 0.4653
+M08 layers (retr/inh/reuse/und)            (1, 49, 21, 0)         (1, 23, 16, 0)
+M20 (miss path)                           174/426 = 0.408        200/510 = 0.392
+UNPARSED hits / misses                                0/0                    0/0
+admissible / reportable                         True/True              True/True

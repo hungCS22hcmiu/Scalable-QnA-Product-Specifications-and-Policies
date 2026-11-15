@@ -50,7 +50,7 @@ DATASET_EPOCH_FILE ?= $(CURDIR)/data/dataset-epoch
 export DATASET_EPOCH_FILE
 
 .DEFAULT_GOAL := help
-.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
+.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
 
 help: ## Show targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -584,6 +584,28 @@ prompt-probe: ## Item 6.0a: old vs served generator prompt on 120 seeded validat
 scope-trial: ## Item 6.0a: per lane and arm hits, judged correct/wrong, Wilson intervals, and the adoption verdict (RUNS="<off> <on>"; OUT=file)
 	@test -n "$(RUNS)" || { echo 'usage: make scope-trial RUNS="<run_id off> <run_id on>"'; exit 2; }
 	$(PY) experiments/scripts/scope_trial.py $(RUNS) --out "$(or $(OUT),$(SCOPE_TRIAL_EVIDENCE)/scope-trial.json)"
+
+# Item 6.1: the numbers of one judged run (a', absolute M08, M20, the layers), and the objective over several. They
+# read raw/ and judge/ and print; no model, nothing written under experiments/results/. The recipes are quiet (@), so
+# stdout is JSON and can be redirected. WORKLOAD adds the slices of Entry 11 of docs/preregistration.md.
+#   make point-metrics RUN_ID=<id> [WORKLOAD=data/workload-v1-validation.json]
+#   make select-point RUNS="<id> <id> ..."
+point-metrics: ## Item 6.1: a', absolute M08, M20, layers and (WORKLOAD=<file>) the Entry 11 slices of one judged run; read-only, no model
+	@test -n "$(RUN_ID)" || { echo 'usage: make point-metrics RUN_ID=<id> [WORKLOAD=<file>]'; exit 2; }
+	@$(PY) experiments/scripts/point_metrics.py --run-id "$(RUN_ID)" $(if $(WORKLOAD),--workload "$(WORKLOAD)",)
+
+select-point: ## Item 6.1: the H1 verdict and Entry 11's objective over judged runs; read-only, no model (RUNS="<id> <id> ...")
+	@test -n "$(RUNS)" || { echo 'usage: make select-point RUNS="<run_id> <run_id> ..."'; exit 2; }
+	@$(PY) experiments/scripts/select_point.py $(RUNS)
+
+# Item 6.1, review change 1: M22, the reuse oracle of one run (docs/contracts/metrics.md). A judge-free reading of
+# every hit-or-miss decision against the workload's labels: rho, recall, precision, the false misses by cause. It reads
+# raw/ and the workload file and prints JSON; no model, nothing written under experiments/results/. Quiet (@), like
+# point-metrics, so stdout can be redirected. RUN_ID and WORKLOAD are both required.
+#   make reuse-oracle RUN_ID=<id> WORKLOAD=data/workload-v1-validation.json
+reuse-oracle: ## Item 6.1 (review change): M22, the reuse oracle of one run; read-only, no model (RUN_ID=<id> WORKLOAD=<file>)
+	@test -n "$(RUN_ID)" -a -n "$(WORKLOAD)" || { echo 'usage: make reuse-oracle RUN_ID=<id> WORKLOAD=<file>'; exit 2; }
+	@$(PY) experiments/scripts/reuse_oracle.py --run-id "$(RUN_ID)" --workload "$(WORKLOAD)"
 
 judge-gold-check: ## Item 5.1: audit the workload's gold labels, offline (SPLIT=validation)
 	@test -n "$(SPLIT)" || { echo "usage: make judge-gold-check SPLIT=validation"; exit 2; }

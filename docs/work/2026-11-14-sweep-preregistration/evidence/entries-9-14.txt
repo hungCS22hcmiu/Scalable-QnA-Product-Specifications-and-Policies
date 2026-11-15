@@ -1,0 +1,155 @@
+## Entry 9 — 2026-11-15 01:08 +0700 — 6.1: the headline false-hit metric, form a′ (item 6.1, ADR-032)
+
+Written before the three looks of Entry 14 and before the gate-on run of item 6.1 exist. Item 6.1 of `super-plan.md`;
+ADR-032; trail `docs/work/2026-11-14-sweep-preregistration/`. It cites Entries 1, 7 and 8 and edits none of them. The
+seam checks of the trail's Phase 4 ran before it: they only check the code against the golden values below, which the
+design fixed. δ, the correction method, `judge-v1`, the references, `τ_s` and the served generator are unchanged.
+Counts, hashes and rules only: no question, answer or evidence text is in this entry. Every number is `citable: no`.
+
+**The metric.** `counting-v2` (`contracts/metrics.md`, 2026-11-15). Over the judged hits of a point (`cache`
+`TIER1_HIT` or `TIER2_HIT`, verdict `CORRECT` or `INCORRECT`):
+- `n` is their count.
+- `E` is the hits whose entry's MISS was judged `CORRECT`, or `UNPARSED` (counted as right). The entry's MISS is the one
+  the judge record names in `entry_miss_request_id`; it is never found through `entry_id`.
+- `k′` is the hits in `E` judged `INCORRECT`, whatever their R7 layer.
+- Judged a′ = `k′ / n`.
+- Corrected a′ = `noise_floor.corrected_rate(k′, |E|, floor.hits)` times `|E| / n`; the interval is scaled the same way.
+  The floor is Entry 7's (`ablation/floor.json`, sha256 `ca82488e3f51b46314ea9631af30f85fdad6ea6b1b76f0d004ff0b6404e36204`).
+
+**Golden values.** `k′` 18, `|E|` 74, `n` 88 gives **0.1507** (0.1792 × 74/88). `k′` 22, `|E|` 80, `n` 94 gives
+**0.1971** (0.2316 × 80/94): the cost run `2026-11-01T21-17-56_cfg4_judgecost` as recorded.
+
+**Printed beside it, every time:** absolute M08 (judged and corrected), the layer counts, `UNPARSED`, M20 and `|E|`.
+
+**Cross-check b** (item 6.2 prints it): `paired_b`, the mean of `[hit wrong] − [config-1 answer wrong]` paired by
+`qa_id`, with the discordant counts and Newcombe's paired interval (method 10).
+
+**The code.** `experiments/scripts/point_metrics.py`, sha256 **`ddc1ccca7e4359b93dbf7334c56d235686b68eaeef1debcd1d4f292d31260a76`**.
+
+---
+
+## Entry 10 — 2026-11-15 01:08 +0700 — 6.1-a: the τ grid and the cells of item 6.2
+
+Item 6.1-a of `super-plan.md`, a name reserved above. ADR-033 and ADR-034 name the arms and the baselines; this entry
+gives the grid and the cells. Counts and rules only. Every number is `citable: no`.
+
+**The grid.** τ ∈ {0.80, 0.82, 0.84, 0.86, 0.88, 0.90, 0.92, 0.94, 0.96, 0.98}: 10 points, step 0.02, the same for every
+τ-dependent cell.
+
+**The cells on validation** (configuration × arm × τ), `mutation: off`:
+- Configurations 1 and 2: one run each (they have no τ).
+- Configuration 3: 10 runs, one per τ.
+- Configuration 3′: 10 runs.
+- Configuration 4, gate off and MIXED off: 10 runs.
+- Configuration 4, gate on and MIXED off: 10 runs.
+- Configuration 4, gate on and MIXED on: 10 runs.
+
+That is 5 × 10 = 50 runs, plus 2: **52 runs**. Configuration 5 is not a cell of its own at `mutation: off`: its row is
+the point of configuration 4's chosen arm (ADR-033). If item 6.0's tests show that its path differs, it is swept as its
+own cell, and a new entry says so. `mutation: on` and the static arm belong to other items (6.5, 6.3).
+
+**The cost.** About 35 minutes a run (20 for the replay, 15 for the judge): about 30 hours. One run per cell, with no
+repeats.
+
+**A change to this grid** needs a new dated entry before item 6.2 starts.
+
+---
+
+## Entry 11 — 2026-11-15 01:08 +0700 — 6.1-b: the selection objective, the H1 rule and the slice rule
+
+Item 6.1-b of `super-plan.md`, a name reserved above. The reasons are in ADR-026, ADR-032, ADR-033 and ADR-034. Counts,
+rules and a hash only. This entry says in words what the code below does. A difference between the two is a defect, and
+a new dated entry corrects it. Every number is `citable: no` until a run on `test` says otherwise.
+
+**The code.** `experiments/scripts/select_point.py`, sha256 **`9d0b6dcd52379222ac047f1da852200e900a851bb774a7788d5befcfd25e1391`**, pinned by
+`experiments/tests/test_select_point.py`. The terms of the H1 rule below (which hits, which rate, what a majority is)
+are read as the docstring of `h1_verdict` in that file reads them.
+
+**H1, which decides the arms** (ADR-033, word for word). It compares (gate off, MIXED off) with (gate on, MIXED off) at
+each τ, on a′ **and** on absolute M08:
+- **Adopt gate off** if it has ≥ 1.5× the hits at every τ, and at a majority of τ values its judged rate is within 5
+  points of gate on, on each of the two metrics.
+- **Keep the gate** if gate on is lower by more than 10 points on either metric at a majority of τ values.
+- **Otherwise**, or if the metrics disagree: both arms stay candidates for the objective.
+
+The objective chooses only among the arms the verdict allows: adopt → (gate off, MIXED off); keep → the two gate-on arms;
+otherwise → all three. τ_s stays 0.6.
+
+**The objective.**
+- A point is **eligible** when its manifest is admissible, its workload is validation, its `RUN_ID` does not end in
+  `-explore`, and `rates_reportable` is true.
+- A point **holds δ** when its corrected a′ is ≤ 0.05 (ADR-026's "holds"; nothing can be certified with this floor). When
+  the correction is `consistent: false`, it holds δ only if its judged a′ is ≤ 0.05. A point with no judged hits has no
+  rate and does not hold δ.
+- **Per configuration** (3, 3′, 4 over the arms ADR-033 allows): choose the eligible point that holds δ with the most
+  hits. A tie goes to the higher τ, then to the lower corrected a′.
+- **No point holds δ** for a configuration: it has no operating point at δ. Its validation frontier is reported, and its
+  test point is the one with the lowest corrected a′ (a tie goes to more hits).
+- **The rate a rule reads:** every rule above that reads the corrected a′ (holds δ, the tie, the lowest rate) reads the
+  judged a′ instead when the correction is `consistent: false`.
+- **The 3.5 % row:** the same rule at 0.035, reported as a second row.
+- **Test:** each chosen point runs once on test. No test number informs any choice.
+
+**The reading of Headline B** (`Final_Proposal.md` §9.5). 4 beats 3 when both hold δ on test and 4's hit-rate Wilson
+interval lies wholly above 3's. The intervals overlap → coincident, a pre-registered null. 4 holds δ and 3 does not →
+"4 holds δ where 3 cannot". Neither holds δ → a null, reported with both frontiers.
+
+**The reading against 3′, by slice** (ADR-034). The slices come from the workload: gold SPEC (`doc_ids` all products),
+gold POLICY (all policies), gold MIXED (both), and B-within policy (`probe_kind` `policy-condition`, `policy-region` or
+`policy-kind`). On test, at the points chosen for 3′ and for 4, each slice gets its requests, its hit rate with a Wilson
+interval, and its a′ (read as above). A slice **holds δ** by the same rule as a point. The partition is credited **only
+on the gold POLICY slice**: 4 beats 3′ there when both hold δ and 4's hit-rate interval lies wholly above 3′'s, or "4
+holds δ where 3′ cannot" when only 4 holds it. Otherwise the partition's effect is a null. The B-within policy slice is
+printed beside it, with its interval, and decides nothing. The gold SPEC slice is expected to be close for 3′ and 4 (both
+search inside the product); it is printed, not read.
+
+---
+
+## Entry 12 — 2026-11-15 01:08 +0700 — 6.1-c: the MIXED band
+
+Item 6.1-c of `super-plan.md`, a name reserved above. ADR-016, unchanged.
+
+The MIXED band is **[0.20, 0.60)**: σ_lo 0.20, σ_hi 0.60. It is an on/off arm and is **not swept**. Off is the closed
+band (`LANE_SIGMA_HI=0.20`, the gateway default); on is `LANE_SIGMA_HI=0.60`. Only configuration 4's third arm (gate on,
+MIXED on) runs it (ADR-016, ADR-033).
+
+---
+
+## Entry 13 — 2026-11-15 01:08 +0700 — 6.1-d: θ
+
+Item 6.1-d of `super-plan.md`, a name reserved above. ADR-019, unchanged.
+
+θ is **not swept**, and no range is fixed because none is swept. It is not part of the served rule. It is logged for
+every run as a counterfactual (`source_overlap` against θ), and the run's θ is in the manifest as `cache.theta_run`
+(`REUSE_THETA`; the gateway's default is 0.60).
+
+---
+
+## Entry 14 — 2026-11-15 01:08 +0700 — the reading rules of the three looks
+
+Written before the first look and before the gate-on `RUN_ID`. Item 6.1 of `super-plan.md`; the 12 Nov report
+`docs/learning/tier2-recommendation-for-optimization.md`, sections 2b and 2c. The three looks read validation data, are
+`citable: no`, and each is recorded in a later dated entry that cites this one. The rules are fixed here, before any
+output of a look exists.
+
+**Look 2b** (block C1 of `score_sanity.py`, on the cost run `2026-11-01T21-17-56_cfg4_judgecost`: the same-product
+candidates with similarity ≥ 0.85, those the gate passed against those it refused). On both metrics C1 prints (the share
+judged `INCORRECT`, and the cache-added a′): refused − passed ≥ +15 points on both → the gate filters; ≤ +5 points on
+both → it does not; otherwise, or if the two metrics disagree, not decided. Block C0 must reproduce the verdict of every
+control hit in `judge/records.jsonl` (94 of 94 on the cost run), or the look stops.
+
+**Look 2c** (`replay_sim.py --gap`, configuration 3 against configuration 4 with the gate off, on the stored validation
+vectors). "A gap is expected" when, at a majority of τ values, configuration 3's share of hits that are not "same
+product, same cluster" is at least 5 points above configuration 4's, or configuration 4 has at least 10 more "same
+product, same cluster" hits. Otherwise "a null is expected". The τ values are the seven the script prints, and the test
+is made at each of them. The look only fills the expected-outcome line of Headline B and decides nothing. Its tests T1
+and T2 must find the logged candidate on every request of the run it replays before `--gap` runs.
+
+**The gate-on run** (τ 0.85, identical to `2026-11-14T01-43-29_cfg4_scope-off` except `SUPPORT_GATE=on`, judged, its
+SUPPORT refusals through the same counterfactual pass). The same reading as 2b, on its own refusals. It is not a sweep
+point and decides nothing.
+
+**For every look:** none changes Entries 9–14. A change needs a new dated entry with its reason.
+
+---
+

@@ -1,0 +1,28 @@
+arm off : 2026-11-14T01-43-29_cfg4_scope-off  arms {'config_id': 4, 'mutation': 'off', 'support_gate': 'off', 'mixed_lane': 'off', 'scope_arm': 'off'}
+gate on : 2026-11-15T01-25-39_cfg4_gate-on-explore  arms {'config_id': 4, 'mutation': 'off', 'support_gate': 'on', 'mixed_lane': 'off', 'scope_arm': 'off'}
+
+compared fields (must be equal):
+  equal     arms without support_gate
+  equal     envelope without process IDs
+  equal     redis.redis_version
+  equal     corpus
+  equal     workload
+  equal     cache
+  equal     retrieval
+  equal     generator
+  equal     records.count
+
+support_gate (the one arm that must differ): 'off' -> 'on'
+
+every leaf field that differs (allowed: run_id, times, gateway SHA and dirty, process IDs, records.by_cache):
+  allowed   arms.support_gate: 'off' -> 'on'
+  allowed   envelope: only the process IDs differ
+  allowed   gateway.dirty: True -> False
+  allowed   gateway.git_sha: '1a9d7a0951a86d2d3f689f844af8c5c2e744a8d9' -> '4c1affec64cfb1d084ec0ff1983ac925be6cc4c0'
+  allowed   records.by_cache.MISS: 426 -> 510
+  allowed   records.by_cache.TIER2_HIT: 180 -> 96
+  allowed   redis.rdb_last_save_time: 1794596305 -> 1794681937
+  allowed   run_id: '2026-11-14T01-43-29_cfg4_scope-off' -> '2026-11-15T01-25-39_cfg4_gate-on-explore'
+  allowed   written_at: '2026-11-13T19:02:31+00:00' -> '2026-11-14T18:48:01+00:00'
+
+result: every compared field is equal and only allowed fields differ

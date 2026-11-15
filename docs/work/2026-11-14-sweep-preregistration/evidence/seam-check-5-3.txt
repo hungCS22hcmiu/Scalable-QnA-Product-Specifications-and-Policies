@@ -1,0 +1,41 @@
+== arm off: 2026-11-14T01-43-29_cfg4_scope-off
+  ok        requests vs summary.records.total: point_metrics 606, reference 606
+  ok        hits vs summary TIER2_HIT+TIER1_HIT: point_metrics 180, reference 180
+  ok        TIER2 hits vs summary: point_metrics 180, reference 180
+  ok        misses vs summary: point_metrics 426, reference 426
+  ok        verdict CORRECT vs summary: point_metrics 361, reference 361
+  ok        verdict INCORRECT vs summary: point_metrics 245, reference 245
+  ok        verdict UNPARSED vs summary: point_metrics 0, reference 0
+  ok        layers retrieval vs summary: point_metrics 18, reference 18
+  ok        layers generation vs summary: point_metrics 157, reference 157
+  ok        layers inherited vs summary: point_metrics 49, reference 49
+  ok        layers reuse vs summary: point_metrics 21, reference 21
+  ok        layers undecided vs summary: point_metrics 0, reference 0
+  ok        rates_reportable vs summary: point_metrics True, reference True
+  ok        hits vs scope-trial: point_metrics 180, reference 180
+  ok        judged-correct hits vs scope-trial: point_metrics 109, reference 109
+  ok        judged-wrong hits (absolute M08 k) vs scope-trial: point_metrics 71, reference 71
+  ok        misses vs scope-trial: point_metrics 426, reference 426
+  ok        judged-wrong misses (M20 k) vs scope-trial: point_metrics 174, reference 174
+  a' k' 22, E 115, n 180; admissible True, split validation
+== arm on: 2026-11-14T02-18-25_cfg4_scope-on
+  ok        requests vs summary.records.total: point_metrics 606, reference 606
+  ok        hits vs summary TIER2_HIT+TIER1_HIT: point_metrics 183, reference 183
+  ok        TIER2 hits vs summary: point_metrics 183, reference 183
+  ok        misses vs summary: point_metrics 423, reference 423
+  ok        verdict CORRECT vs summary: point_metrics 363, reference 363
+  ok        verdict INCORRECT vs summary: point_metrics 243, reference 243
+  ok        verdict UNPARSED vs summary: point_metrics 0, reference 0
+  ok        layers retrieval vs summary: point_metrics 18, reference 18
+  ok        layers generation vs summary: point_metrics 158, reference 158
+  ok        layers inherited vs summary: point_metrics 41, reference 41
+  ok        layers reuse vs summary: point_metrics 26, reference 26
+  ok        layers undecided vs summary: point_metrics 0, reference 0
+  ok        rates_reportable vs summary: point_metrics True, reference True
+  ok        hits vs scope-trial: point_metrics 183, reference 183
+  ok        judged-correct hits vs scope-trial: point_metrics 114, reference 114
+  ok        judged-wrong hits (absolute M08 k) vs scope-trial: point_metrics 69, reference 69
+  ok        misses vs scope-trial: point_metrics 423, reference 423
+  ok        judged-wrong misses (M20 k) vs scope-trial: point_metrics 174, reference 174
+  a' k' 28, E 139, n 183; admissible True, split validation
+ALL EQUAL

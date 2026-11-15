@@ -1,0 +1,441 @@
+{
+  "run_id": "2026-11-15T01-25-39_cfg4_gate-on-explore",
+  "workload": "data/workload-v1-validation.json",
+  "requests": 606,
+  "join": {
+    "served": 606,
+    "joined": 606
+  },
+  "not_served": {
+    "count": 0,
+    "by_cache": {}
+  },
+  "all": {
+    "n": 606,
+    "S": 232,
+    "H": 96,
+    "TP": 76,
+    "FM": {
+      "total": 156,
+      "by_refusal_cause": {
+        "SIMILARITY": 62,
+        "SUPPORT": 59,
+        "null": 35
+      }
+    },
+    "label_false_hits": {
+      "total": 20,
+      "same_product_other_cluster": 20,
+      "other_product": 0
+    },
+    "rho": {
+      "k": 232,
+      "n": 606,
+      "rate": 0.3828,
+      "wilson95": [
+        0.345,
+        0.4222
+      ]
+    },
+    "h": {
+      "k": 96,
+      "n": 606,
+      "rate": 0.1584,
+      "wilson95": [
+        0.1315,
+        0.1896
+      ]
+    },
+    "recall": {
+      "k": 76,
+      "n": 232,
+      "rate": 0.3276,
+      "wilson95": [
+        0.2704,
+        0.3904
+      ]
+    },
+    "precision": {
+      "k": 76,
+      "n": 96,
+      "rate": 0.7917,
+      "wilson95": [
+        0.7,
+        0.8609
+      ]
+    },
+    "H_minus_S": -136
+  },
+  "by_lane": {
+    "POLICY": {
+      "n": 170,
+      "S": 2,
+      "H": 8,
+      "TP": 0,
+      "FM": {
+        "total": 2,
+        "by_refusal_cause": {
+          "null": 2
+        }
+      },
+      "label_false_hits": {
+        "total": 8,
+        "same_product_other_cluster": 8,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 2,
+        "n": 170,
+        "rate": 0.0118,
+        "wilson95": [
+          0.0032,
+          0.0419
+        ]
+      },
+      "h": {
+        "k": 8,
+        "n": 170,
+        "rate": 0.0471,
+        "wilson95": [
+          0.024,
+          0.0901
+        ]
+      },
+      "recall": {
+        "k": 0,
+        "n": 2,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "precision": {
+        "k": 0,
+        "n": 8,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.3244
+        ]
+      },
+      "H_minus_S": 6
+    },
+    "SPEC": {
+      "n": 436,
+      "S": 230,
+      "H": 88,
+      "TP": 76,
+      "FM": {
+        "total": 154,
+        "by_refusal_cause": {
+          "SIMILARITY": 62,
+          "SUPPORT": 59,
+          "null": 33
+        }
+      },
+      "label_false_hits": {
+        "total": 12,
+        "same_product_other_cluster": 12,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 230,
+        "n": 436,
+        "rate": 0.5275,
+        "wilson95": [
+          0.4806,
+          0.5739
+        ]
+      },
+      "h": {
+        "k": 88,
+        "n": 436,
+        "rate": 0.2018,
+        "wilson95": [
+          0.1668,
+          0.242
+        ]
+      },
+      "recall": {
+        "k": 76,
+        "n": 230,
+        "rate": 0.3304,
+        "wilson95": [
+          0.2729,
+          0.3936
+        ]
+      },
+      "precision": {
+        "k": 76,
+        "n": 88,
+        "rate": 0.8636,
+        "wilson95": [
+          0.7766,
+          0.9202
+        ]
+      },
+      "H_minus_S": -142
+    }
+  },
+  "by_stratum": {
+    "A": {
+      "n": 371,
+      "S": 227,
+      "H": 83,
+      "TP": 76,
+      "FM": {
+        "total": 151,
+        "by_refusal_cause": {
+          "SIMILARITY": 58,
+          "SUPPORT": 59,
+          "null": 34
+        }
+      },
+      "label_false_hits": {
+        "total": 7,
+        "same_product_other_cluster": 7,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 227,
+        "n": 371,
+        "rate": 0.6119,
+        "wilson95": [
+          0.5614,
+          0.6601
+        ]
+      },
+      "h": {
+        "k": 83,
+        "n": 371,
+        "rate": 0.2237,
+        "wilson95": [
+          0.1843,
+          0.2688
+        ]
+      },
+      "recall": {
+        "k": 76,
+        "n": 227,
+        "rate": 0.3348,
+        "wilson95": [
+          0.2766,
+          0.3985
+        ]
+      },
+      "precision": {
+        "k": 76,
+        "n": 83,
+        "rate": 0.9157,
+        "wilson95": [
+          0.836,
+          0.9585
+        ]
+      },
+      "H_minus_S": -144
+    },
+    "B-cross": {
+      "n": 11,
+      "S": 0,
+      "H": 2,
+      "TP": 0,
+      "FM": {
+        "total": 0,
+        "by_refusal_cause": {}
+      },
+      "label_false_hits": {
+        "total": 2,
+        "same_product_other_cluster": 2,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 0,
+        "n": 11,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.2588
+        ]
+      },
+      "h": {
+        "k": 2,
+        "n": 11,
+        "rate": 0.1818,
+        "wilson95": [
+          0.0514,
+          0.477
+        ]
+      },
+      "recall": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "wilson95": null
+      },
+      "precision": {
+        "k": 0,
+        "n": 2,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.6576
+        ]
+      },
+      "H_minus_S": 2
+    },
+    "B-within": {
+      "n": 108,
+      "S": 0,
+      "H": 6,
+      "TP": 0,
+      "FM": {
+        "total": 0,
+        "by_refusal_cause": {}
+      },
+      "label_false_hits": {
+        "total": 6,
+        "same_product_other_cluster": 6,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 0,
+        "n": 108,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.0343
+        ]
+      },
+      "h": {
+        "k": 6,
+        "n": 108,
+        "rate": 0.0556,
+        "wilson95": [
+          0.0257,
+          0.1159
+        ]
+      },
+      "recall": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "wilson95": null
+      },
+      "precision": {
+        "k": 0,
+        "n": 6,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.3903
+        ]
+      },
+      "H_minus_S": 6
+    },
+    "C": {
+      "n": 83,
+      "S": 5,
+      "H": 4,
+      "TP": 0,
+      "FM": {
+        "total": 5,
+        "by_refusal_cause": {
+          "SIMILARITY": 4,
+          "null": 1
+        }
+      },
+      "label_false_hits": {
+        "total": 4,
+        "same_product_other_cluster": 4,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 5,
+        "n": 83,
+        "rate": 0.0602,
+        "wilson95": [
+          0.026,
+          0.1334
+        ]
+      },
+      "h": {
+        "k": 4,
+        "n": 83,
+        "rate": 0.0482,
+        "wilson95": [
+          0.0189,
+          0.1175
+        ]
+      },
+      "recall": {
+        "k": 0,
+        "n": 5,
+        "rate": 0.0,
+        "wilson95": [
+          -0.0,
+          0.4345
+        ]
+      },
+      "precision": {
+        "k": 0,
+        "n": 4,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.4899
+        ]
+      },
+      "H_minus_S": -1
+    },
+    "D": {
+      "n": 33,
+      "S": 0,
+      "H": 1,
+      "TP": 0,
+      "FM": {
+        "total": 0,
+        "by_refusal_cause": {}
+      },
+      "label_false_hits": {
+        "total": 1,
+        "same_product_other_cluster": 1,
+        "other_product": 0
+      },
+      "rho": {
+        "k": 0,
+        "n": 33,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.1043
+        ]
+      },
+      "h": {
+        "k": 1,
+        "n": 33,
+        "rate": 0.0303,
+        "wilson95": [
+          0.0054,
+          0.1532
+        ]
+      },
+      "recall": {
+        "k": 0,
+        "n": 0,
+        "rate": null,
+        "wilson95": null
+      },
+      "precision": {
+        "k": 0,
+        "n": 1,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.7935
+        ]
+      },
+      "H_minus_S": 1
+    }
+  }
+}

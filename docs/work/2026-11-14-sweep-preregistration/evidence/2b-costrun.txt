@@ -1,0 +1,9 @@
+Look 2b on the cost run 2026-11-01T21-17-56_cfg4_judgecost. Counts only; citable: no.
+Judge pass: 503 rows (409 candidates, 94 controls), 166 CORRECT, 337 INCORRECT, 0 UNPARSED.
+Pressure during the pass: 1 before the first verdict, 2 at 35 of 39 samples, never 4.
+
+C0 control: 94 of 94 real hits get the verdict that records.jsonl holds.
+
+C1: same-product candidates with similarity >= 0.85, gate passed (served) against gate refused.
+  absolute (judged INCORRECT): passed 27/88 = 0.307, refused 39/105 = 0.371; refused - passed = +0.065
+  cache-added a':              passed 18/88 = 0.205, refused 16/105 = 0.152; refused - passed = -0.052

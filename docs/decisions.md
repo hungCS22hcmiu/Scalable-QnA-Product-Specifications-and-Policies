@@ -48,14 +48,14 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-006 | `t_generate_ms` means "this request's own `Answer` call was attempted" | in force (one open item: the 1 ms threshold) | none — no runs yet; ABANDONED and GENERATION_FAILED records' `t_generate_ms` is null before the F-H commit and not comparable across it, and any derived overhead is not either |
 | ADR-007 | Redis holds only derived state; the corpus of record is the versioned file corpus | in force (one open item: P1 must record `redis_version` + `rdb_last_save_time`) | none — no runs yet; no run ever depended on Redis persistence config, which was unrecorded until this entry; the restart-voids-a-run rule binds forward from P1's manifest |
 | ADR-008 | The dataset epoch is sourced from outside the Redis keyspace it guards | in force (built in item 4.2, 2026-10-28: the epoch is the file named by `DATASET_EPOCH_FILE`) | none — no runs yet; `dataset_epoch_at_retrieval` carries no information while `DATASET_EPOCH_STUB = 0` |
-| ADR-009 | The support gate is served, and every judged Tier-2 candidate carries one refusal cause | in force (the real-answer sample, `plan.md` steps 1c–1e, **ran 2026-10-14**: `docs/work/2026-10-14-real-answer-sample/`, no stop rule fired, nothing tuned) | none citable — no runs yet; logs written before the 2.3 commit carry `cache = TIER2_HIT`, `entered_band`, `source_overlap` and `t_search_ms` under an older meaning and lack the five new keys; the 2026-10 item-1.6 Tier-2 hits were served with no gate |
+| ADR-009 | The support gate is served, and every judged Tier-2 candidate carries one refusal cause | in force (the real-answer sample, `plan.md` steps 1c–1e, **ran 2026-10-14**: `docs/work/2026-10-14-real-answer-sample/`, no stop rule fired, nothing tuned); "the gate is served" amended by ADR-033 | none citable — no runs yet; logs written before the 2.3 commit carry `cache = TIER2_HIT`, `entered_band`, `source_overlap` and `t_search_ms` under an older meaning and lack the five new keys; the 2026-10 item-1.6 Tier-2 hits were served with no gate |
 | ADR-010 | The support gate is switchable per run, and every record names the arm | in force (binds forward — no run has taken either arm yet; the real-answer sample of ADR-009 has run, `docs/work/2026-10-14-real-answer-sample/`) | none citable — no runs yet; a log from the 2.3 commit up to the 2.4 commit lacks `support_gate` and is gate-on, and a log from before the 2.3 commit is neither arm |
 | ADR-011 | `v1`'s 152 products are drawn by one pre-registered rule; R2 is a pre-filter, not a label | in force (3.4 re-labels every R2-answerable workload query) | none — no runs yet; replaces the 3.1 manifest `bf0feb48…` with `741d52e3…` |
 | ADR-012 | `v1`'s policy corpus is 12 authored documents, one per condition, written to rules fixed before the text; G5 is a lexical scan plus the author's read | in force (item 3.3 done 2026-10-21; 3.6 inherits five checks; 3.4 avoids 10 products) | none — no runs yet; replaces ADR-002's "14 / 30 / 30 / 90" return windows |
 | ADR-013 | `v1`'s workload is 1,274 queries written by Claude under rules fixed before the text, split by unit, with `K` per run file | in force (item 3.4 done 2026-10-22; 3.6 inherits the gate changes; the Phase 5 judge is not Claude) | none — no runs yet; reads ADR-011's "separate stratum" as "separate population" |
 | ADR-014 | `v1` freezes with G1 recorded as failed (21 pairs, floor 50): a corpus finding that bounds C1, not a change to the gate | in force for the form (chosen by the author 2026-10-23; the exit wording was applied at the author's instruction to close Phase 3 — the "How C1 is read" paragraph and the supervisor line are still the author's to accept) | none — no runs yet; changes how 3.6's first gate result is read; 3.6's freeze ADR becomes ADR-015 |
 | ADR-015 | `v1` is frozen: 164 corpus files and 3 workload files, 539 chunks, `K` 622 / 652, with G1 recorded as failed | in force (item 3.6 done 2026-10-23; Redis holds `dev-v0` afterwards; the author and the supervisor decide whether a `v2` follows, before Phase 4) | none — no runs yet |
-| ADR-016 | The MIXED lane is one pinned band, [0.20, 0.60), run as an on/off arm and not swept | in force (binds forward — item 4.5 adds the arm field to the record; no run has taken either arm) | none — no runs yet; a log from before the arm field reads as MIXED off |
+| ADR-016 | The MIXED lane is one pinned band, [0.20, 0.60), run as an on/off arm and not swept | in force (binds forward — item 4.5 adds the arm field to the record; no run has taken either arm); the configuration-5 sentence amended by ADR-033 | none — no runs yet; a log from before the arm field reads as MIXED off |
 | ADR-017 | The model runner keeps no prompt cache and no context checkpoints; envelope memory is read with `footprint` | in force (amends ADR-003's envelope; `make ollama-env` runs after every reboot; the batch size is open, §F3) | no `run_id`; item 4.4's live runs (`docs/work/2026-10-29-update-set/evidence/live1`–`live3`) ran with the cache on: their completeness and precision stand, any latency or memory reading in them is void |
 | ADR-018 | The Tier-1 key includes `product_id` | in force (records a change built on 2026-09-09 without a decision; the code comments in `key.go` and `types.go` now cite it) | none — no runs yet; every log since 2026-09-09 already used this key, and on the frozen `v1` workload it changes no hit |
 | ADR-019 | The served Tier-2 rule is similarity ∧ namespace ∧ support; θ is a logged counterfactual; configuration 3 is similarity alone | in force (settles F-K; the restated C1 needs the advisor's view; configuration selection is built by item 6.0) | none — no runs yet; every log since this repository's base commit (2026-09-21) already served the namespace rule, and no `config_id` in any log selected a path |
@@ -65,12 +65,15 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-023 | References are written by a pinned reference writer, `qwen3.5:4b-q4_K_M` at temperature 0; the served generator stays `qwen3.5:2b-q4_K_M` | in force (the author, 2026-11-01; amends ADR-022's reference definition) | none — no runs yet; Entry 2's 2B reference set is superseded for verdicts and kept as the baseline |
 | ADR-024 | With a `product_id`, the POLICY namespace names the product as well as the policy document | decided (the author, 2026-11-07; option (b) of item 5.6, closes F-NAME); **built 2026-11-10** (trail `docs/work/2026-11-10-policy-namespace-product/`, `interfaces.md` v0.32) | no citable run; the cost run `2026-11-01T21-17-56_cfg4_judgecost` (citable: no) and `Tier 2.md` Examples A and B are read as "before ADR-024" |
 | ADR-025 | Every `/ask` request must carry a `product_id` | in force (the author, 2026-11-08; built the same day, `interfaces.md` v0.30); **open:** the 16 validation queries with none are dropped (decided 2026-11-08), but the workload is not regenerated yet; it must be before the next replay of validation | none — no citable run; the cost run `2026-11-01T21-17-56_cfg4_judgecost` (citable: no) holds 16 requests that would now get `400` |
-| ADR-026 | δ stays 5 %, read through a correction for `judge-v1`'s measured error; the judge alone cannot certify it | in force (the author, 2026-11-12) | none — no M08 rate has been reported against δ |
+| ADR-026 | δ stays 5 %, read through a correction for `judge-v1`'s measured error; the judge alone cannot certify it | in force (the author, 2026-11-12); headline amended by ADR-032 (M08 stays beside it) | none — no M08 rate has been reported against δ |
 | ADR-027 | A run's `raw/` and `judge/` are kept as one tar outside the repository, and a tracked hash list proves them unchanged | in force (the author, 2026-11-12) | none — the cost run gets one new tracked file, `archive.sha256`; nothing recorded changes |
 | ADR-028 | The policy document of a POLICY namespace is a vote over the retrieved chunks, not the document of the rank-1 chunk | decided (the author, 2026-11-13; amends ADR-024's rank-1 rule; built in the trail `docs/work/2026-11-13-tier2-scope-by-evidence/`, `interfaces.md` v0.37) | no citable run; the cost run `2026-11-01T21-17-56_cfg4_judgecost` (citable: no) is read as "before ADR-028" |
 | ADR-029 | The generator prompt is short and direct, the model writes `NO_ANSWER` when the facts do not answer, and the service replaces it with one fixed sentence that is never cached | decided (the author, 2026-11-13; amends ADR-023's prompt coupling; built in the same trail, `interfaces.md` v0.37) | no citable run; the cost run (citable: no) no longer describes the served generator and is read as "before ADR-029"; it stays the basis of item 5.2's labels |
 | ADR-030 | A POLICY answer that names nothing of its product is stored once, under its policy document, and shared by the category: the scope arm | decided (the author, 2026-11-13; amends ADR-024's namespace and ADR-025's mechanism; built in the same trail, `interfaces.md` v0.37; the default is `off` until ADR-031 decides) | no citable run; the cost run (citable: no) is read as "before ADR-030"; ADR-025's "before the next replay" is closed by exclusion at replay |
 | ADR-031 | The scope arm stays `off`: the trial did not meet the adoption rule of ADR-030 | decided (the rule's verdict, applied 2026-11-14; drafted for the author's review; built in the same trail; `SCOPE_ARM` default stays `off`) | no citable run; the two trial runs are `citable: no`; nothing recorded changes |
+| ADR-032 | The headline false-hit rate counts the error the cache adds (form a′) | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; `metrics.md` moves to `counting-v2`) | ADR-026's "every wrong hit counts" as the headline only (M08 stays beside it); no M08 rate and no frontier point has been reported against δ |
+| ADR-033 | The support gate is an arm that validation chooses (H1) | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; no code change) | ADR-009's "the gate is served" and ADR-016's "configuration 5 runs with the gate on and MIXED on"; no run |
+| ADR-034 | Configuration 3 gets a second arm, 3′ | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; item 6.0 builds the 3′ path and its label) | none — no run |
 
 ---
 
@@ -2497,3 +2500,143 @@ result (ADR-030).
   - The arm stays in the code and on every record (`scope_arm`), so the trial can be repeated with a different seed.
   - Whether to repeat, extend or drop the arm is left to the author; this entry does not decide it.
 - **Invalidates:** no citable run. Both trial runs are `citable: no` and nothing recorded changes.
+
+### ADR-032 — The headline false-hit rate counts the error the cache adds (form a′)
+**Decided (method)** · 2026-11-14 · the author, by approving the design of the trail below; written 2026-11-15 · *super-plan.md item 6.1; metrics.md M08 (`counting-v2`); ADR-026; preregistration.md Entry 9; trail `docs/work/2026-11-14-sweep-preregistration/`; the 12 Nov report `docs/learning/tier2-recommendation-for-optimization.md` §1.6*
+
+The headline false-hit rate of Headline B counts only the wrong answers the cache adds: a hit judged `INCORRECT` whose
+entry's MISS was judged `CORRECT`, whatever R7 layer the hit has. This is form a′ of the 12 Nov report. Absolute M08
+(ADR-026's judged and corrected rate) is not removed: it is printed beside the headline every time. δ = 5 % and the
+correction method stay.
+
+- **Definition.** Over the judged hits of a point (`cache` `TIER1_HIT` or `TIER2_HIT`, verdict `CORRECT` or
+  `INCORRECT`):
+  - `n` is their count.
+  - `E` is the hits whose entry's MISS was judged `CORRECT`, or `UNPARSED`. An `UNPARSED` MISS counts as right, which is
+    conservative.
+  - `k′` is the hits in `E` judged `INCORRECT`, whatever R7 layer they have.
+  - The judged a′ is `k′ / n`.
+  - The entry's MISS is found through the judge record's `entry_miss_request_id`, never through `entry_id`. So a Tier-1
+    hit is charged to the entry it copies, and a hit whose `entry_id` a later MISS rewrote is charged to the entry it
+    was served from.
+- **Correction.** ADR-026's method applied inside `E`: `noise_floor.corrected_rate(k′, |E|, floor.hits)`, then scaled by
+  `|E| / n`, and the interval scaled the same way. The result is a share of all judged hits. Two golden values:
+  - `k′` 18, `|E|` 74, `n` 88 gives **0.1507** (0.1792 × 74/88). These are the 12 Nov report's counts in its "ADR-024
+    view", which drops the cost run's 6 cross-product hits.
+  - `k′` 22, `|E|` 80, `n` 94 gives **0.1971** (0.2316 × 80/94). This is the cost run as recorded; the report's own
+    as-run count is also 22 of 94.
+
+  Both are `citable: no`. ADR-026's two rules ("holds δ", "certified") apply to this number; item 6.1-b chooses which
+  one the selection objective reads.
+- **Printed beside it, every time:** absolute M08 (judged and corrected), the layer counts, `UNPARSED`, M20 and `|E|`.
+- **Cross-check b.** The paired difference against configuration 1, by `qa_id`: `mean([hit wrong] − [config-1 answer
+  wrong])`, with the discordant counts and Newcombe's paired interval (method 10). It needs a configuration-1 run, so
+  item 6.2 prints it. Item 6.1 builds the code and its test only.
+- **Not taken: c, pipeline equivalence.** Its noise floor is unknown, and it would reopen ADR-022, ADR-023, ADR-026 and
+  the item 5.2 labels.
+- **Rationale.** The thesis claims a reuse rule. The generator is frozen and is not the contribution (the author,
+  2026-11-12). Absolute M08 mixes three errors: the generator's, the judge's and the rule's, and only the third belongs
+  to the claim. The reason is stated without any arm: it does not depend on which arm wins.
+- **Alternatives.**
+  - **(a) The plain layer form, `reuse` ÷ judged hits.** Not taken. R7's order files some hits the cache added under
+    `retrieval`, so this form leaves them out and flatters the rule. On the cost run it gives 16 of 94 where a′ gives 22
+    of 94: the 6 `retrieval`-layer hits are the difference.
+  - **(b) The paired form as the headline.** Not taken. It is a difference of two noisy rates, about ±10 points wide at
+    these sizes (report §1.6), and it can be negative. It stays as the cross-check above.
+  - **(c)** Not taken, as above.
+- **Consequences.**
+  - `metrics.md` moves to `counting-v2` (2026-11-15), as its own version rule asks: M08 names a′ as the headline.
+    Numbers counted before stay `counting-v1` and stay readable as such.
+  - A wrong entry that the judge passed (miss rate `MI`) moves an inherited error into `reuse`. This pushes a′ up, so it
+    errs on the conservative side.
+  - The floor (`FA` 7/52, `MI` 7/27) was measured on all hits, not on `E`. Applying it inside `E` assumes the same
+    rates there. This is an assumption, as ADR-026's was.
+  - **New frozen values:** the headline metric and its definition, `E` as the base of the correction, and the
+    `|E| / n` scaling. **Unchanged:** δ, the correction formula and its interval method, `judge-v1`, the references,
+    `τ_s`, the generator.
+  - **Built:** `experiments/scripts/point_metrics.py` and its tests. Entry 9 of `preregistration.md` holds its sha256.
+- **Invalidates:** ADR-026's "every wrong hit counts" as **the headline**, and the same words in `metrics.md` M08. M08
+  stays, beside the headline. No M08 rate and no frontier point has been reported against δ, so nothing published
+  changes. The cost run `2026-11-01T21-17-56_cfg4_judgecost` (citable: no) is read, not changed.
+
+### ADR-033 — The support gate is an arm that validation chooses (H1)
+**Decided (method)** · 2026-11-14 · the author, by approving the design of the trail below; written 2026-11-15 · *super-plan.md items 6.1, 6.2; ADR-009, ADR-010, ADR-016; preregistration.md Entries 10, 11 and 14; trail `docs/work/2026-11-14-sweep-preregistration/`; the 12 Nov report `docs/learning/tier2-recommendation-for-optimization.md`, H1*
+
+The support gate is no longer "the served arm" (amends ADR-009). Configuration 4 keeps ADR-016's three arms and runs all
+three at every τ: (gate off, MIXED off), (gate on, MIXED off), (gate on, MIXED on). Validation then chooses between
+them by the written objective (Entry 11 of `preregistration.md`). `τ_s` stays 0.6 and is never swept. No code changes:
+the gate and `SUPPORT_GATE` stay as ADR-010 made them.
+
+- **H1's rule, word for word from the 12 Nov report, read on a′ and on absolute M08.** It compares (gate off, MIXED
+  off) with (gate on, MIXED off) at each τ. The two metrics are read together so that gate off cannot win only because
+  a′ leaves wrong entries out.
+  - **Adopt gate off** if it has ≥ 1.5× the hits at every τ, and at a majority of τ values its judged rate is within 5
+    points of gate on, on each of the two metrics.
+  - **Keep the gate** if gate on is lower by more than 10 points on either metric at a majority of τ values.
+  - **Otherwise**, or if the metrics disagree: both arms stay candidates for the objective.
+  - "Within 5 points" is read as the report's claim reads it: gate off's rate is not higher than gate on's by more than
+    5 points.
+- **What the objective may choose, by verdict.** Adopt: (gate off, MIXED off) only. Keep: the two gate-on arms.
+  Otherwise: all three.
+- **Configuration 5** is configuration 4's chosen arm plus invalidation. This amends ADR-016's "Configuration 5 runs
+  with the gate on and MIXED on". At `mutation: off` it has the same served path as that arm, so it is not swept
+  separately: its `mutation: off` row is that point. Item 6.0's tests decide whether the two paths are truly the same.
+  If they are not, configuration 5 is swept as its own cell.
+- **Rationale.** The evidence for H1 is from one run and from labels, not verdicts. With product-scoped retrieval the
+  new evidence and the entry's evidence were the same chunk set in 103 of 105 same-product refusals of the cost run
+  (`citable: no`), so the gate reads only the stored answer's wording. It refused right and wrong reuses at the same
+  rate (pass rates 45 % and 35 %; report §1.4), and gate off had about twice the hits at every τ (report §1.5). That is
+  enough reason to run both arms. It is not enough to drop the gate: a refused candidate was never served or judged.
+  The rule is written before any sweep point runs, so the arm is chosen by data and not tuned to the headline.
+- **Alternatives.**
+  - **Keep ADR-009's served gate as the only arm.** Not taken: the gate the evidence puts in doubt would never be
+    measured against its absence.
+  - **Serve gate off now.** Not taken: the evidence is labels. The look called 2b (item 6.1, `citable: no`) and the
+    sweep itself give verdicts.
+- **Consequences.**
+  - Configuration 4 runs three arms at every τ, as ADR-016 already said. Entry 10 holds the run count.
+  - Configuration 3 does not change.
+  - The four-conjunct reuse formula in `CLAUDE.md` has been out of date since ADR-019 (θ). This entry makes it more
+    so, because the gate is now an arm and not a conjunct of the served rule. It is the author's to edit and is not
+    edited here.
+  - **New frozen values:** H1's rule, and the arms the objective may choose by verdict. **Unchanged:** `τ_s` 0.6, the
+    gate's code, ADR-016's band and its three arms.
+- **Invalidates:** ADR-009's "the gate is served", and ADR-016's sentence "Configuration 5 runs with the gate on and
+  MIXED on". No run: no result depended on either sentence. The cost run (gate on) and the three runs of 2026-11-14
+  (gate off) are `citable: no` and are read, not changed.
+
+### ADR-034 — Configuration 3 gets a second arm, 3′
+**Decided (method)** · 2026-11-14 · the author, by approving the design of the trail below; written 2026-11-15 · *super-plan.md items 6.0, 6.1, 6.2; ADR-019, ADR-024, ADR-025, ADR-028; preregistration.md Entry 11; `Final_Proposal.md` §9.5; trail `docs/work/2026-11-14-sweep-preregistration/`*
+
+Configuration 3 (similarity alone, ADR-019) is joined by an arm 3′: similarity within the product. There are still five
+configurations. 3′ is an arm of configuration 3, as the gate and MIXED are arms of configuration 4.
+
+- **The two arms.**
+  - **3** stays as ADR-019 made it: the nearest Tier-2 entry overall, and τ.
+  - **3′** is the nearest Tier-2 entry with the same `product_id`, and τ. There is no policy-document partition and no
+    gate.
+  - **3′ is not configuration 4's (gate off, MIXED off) arm.** That arm also splits POLICY entries by policy document
+    (ADR-024, ADR-028), and 3′ does not.
+- **The ladder.** 3 → 3′ → 4 (gate off, MIXED off). The first step adds product scoping, which mostly removes
+  B-cross errors. The second adds the policy-document partition, which mostly acts on B-within errors. Phase 6's exit
+  asks for the gain to be split this way.
+- **Headline B stays against 3,** as `Final_Proposal.md` §9.5 pre-registered. 3′ is reported beside it, every time. If 4
+  beats 3 and does not beat 3′, the thesis says the gain is product scoping alone.
+- **4 against 3′ is read by slice** (Entry 11 of `preregistration.md`). A SPEC namespace is the product itself, as in
+  3′. So the policy-document partition can only act on POLICY questions. Read on the whole workload, the 431 of 606
+  validation requests that are SPEC would dilute it into a null that says nothing about the partition. The slices come
+  from the workload (gold `doc_ids`, `stratum`, `probe_kind`), never from a configuration's own lane, so every
+  configuration is sliced the same way.
+- **Item 6.0 builds the 3′ path and its record label.** Item 6.1 builds nothing of it.
+- **Rationale.** Every request carries a `product_id` (ADR-025), so "similarity within the product" is the baseline a
+  reviewer will ask for. Against configuration 3 alone, a gain could come from scoping by product, which any cache can
+  do, and not from the rule.
+- **Alternatives.**
+  - **Use 4 (gate off, MIXED off) as the second baseline.** Not taken: it differs from 3′ by the policy-document
+    partition, so it cannot say what the partition adds.
+  - **Compare 4 with 3′ on the whole workload.** Not taken, for the dilution above.
+- **Consequences.**
+  - The sweep has one more cell. Entry 10 holds the run count.
+  - Headline B's wording against 3 does not change.
+  - **New frozen values:** the baseline set (3 and 3′), the slices and the slice rule.
+- **Invalidates:** none — no run. Nothing recorded used 3′ or sliced by workload.

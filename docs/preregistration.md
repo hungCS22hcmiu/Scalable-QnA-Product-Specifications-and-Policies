@@ -366,3 +366,278 @@ equal to `prompt_sha256` in `reference-writer-v1.json`), so Entry 4's reference 
 
 **The limit.** Entry 7's false-alarm and miss rates were measured on answers from the old prompt and the old POLICY
 namespace. They are taken to hold for the trial's answers. This is an assumption, as it was in Entry 7.
+
+---
+
+## Entry 9 — 2026-11-15 01:08 +0700 — 6.1: the headline false-hit metric, form a′ (item 6.1, ADR-032)
+
+Written before the three looks of Entry 14 and before the gate-on run of item 6.1 exist. Item 6.1 of `super-plan.md`;
+ADR-032; trail `docs/work/2026-11-14-sweep-preregistration/`. It cites Entries 1, 7 and 8 and edits none of them. The
+seam checks of the trail's Phase 4 ran before it: they only check the code against the golden values below, which the
+design fixed. δ, the correction method, `judge-v1`, the references, `τ_s` and the served generator are unchanged.
+Counts, hashes and rules only: no question, answer or evidence text is in this entry. Every number is `citable: no`.
+
+**The metric.** `counting-v2` (`contracts/metrics.md`, 2026-11-15). Over the judged hits of a point (`cache`
+`TIER1_HIT` or `TIER2_HIT`, verdict `CORRECT` or `INCORRECT`):
+- `n` is their count.
+- `E` is the hits whose entry's MISS was judged `CORRECT`, or `UNPARSED` (counted as right). The entry's MISS is the one
+  the judge record names in `entry_miss_request_id`; it is never found through `entry_id`.
+- `k′` is the hits in `E` judged `INCORRECT`, whatever their R7 layer.
+- Judged a′ = `k′ / n`.
+- Corrected a′ = `noise_floor.corrected_rate(k′, |E|, floor.hits)` times `|E| / n`; the interval is scaled the same way.
+  The floor is Entry 7's (`ablation/floor.json`, sha256 `ca82488e3f51b46314ea9631af30f85fdad6ea6b1b76f0d004ff0b6404e36204`).
+
+**Golden values.** `k′` 18, `|E|` 74, `n` 88 gives **0.1507** (0.1792 × 74/88). `k′` 22, `|E|` 80, `n` 94 gives
+**0.1971** (0.2316 × 80/94): the cost run `2026-11-01T21-17-56_cfg4_judgecost` as recorded.
+
+**Printed beside it, every time:** absolute M08 (judged and corrected), the layer counts, `UNPARSED`, M20 and `|E|`.
+
+**Cross-check b** (item 6.2 prints it): `paired_b`, the mean of `[hit wrong] − [config-1 answer wrong]` paired by
+`qa_id`, with the discordant counts and Newcombe's paired interval (method 10).
+
+**The code.** `experiments/scripts/point_metrics.py`, sha256 **`ddc1ccca7e4359b93dbf7334c56d235686b68eaeef1debcd1d4f292d31260a76`**.
+
+---
+
+## Entry 10 — 2026-11-15 01:08 +0700 — 6.1-a: the τ grid and the cells of item 6.2
+
+Item 6.1-a of `super-plan.md`, a name reserved above. ADR-033 and ADR-034 name the arms and the baselines; this entry
+gives the grid and the cells. Counts and rules only. Every number is `citable: no`.
+
+**The grid.** τ ∈ {0.80, 0.82, 0.84, 0.86, 0.88, 0.90, 0.92, 0.94, 0.96, 0.98}: 10 points, step 0.02, the same for every
+τ-dependent cell.
+
+**The cells on validation** (configuration × arm × τ), `mutation: off`:
+- Configurations 1 and 2: one run each (they have no τ).
+- Configuration 3: 10 runs, one per τ.
+- Configuration 3′: 10 runs.
+- Configuration 4, gate off and MIXED off: 10 runs.
+- Configuration 4, gate on and MIXED off: 10 runs.
+- Configuration 4, gate on and MIXED on: 10 runs.
+
+That is 5 × 10 = 50 runs, plus 2: **52 runs**. Configuration 5 is not a cell of its own at `mutation: off`: its row is
+the point of configuration 4's chosen arm (ADR-033). If item 6.0's tests show that its path differs, it is swept as its
+own cell, and a new entry says so. `mutation: on` and the static arm belong to other items (6.5, 6.3).
+
+**The cost.** About 35 minutes a run (20 for the replay, 15 for the judge): about 30 hours. One run per cell, with no
+repeats.
+
+**A change to this grid** needs a new dated entry before item 6.2 starts.
+
+---
+
+## Entry 11 — 2026-11-15 01:08 +0700 — 6.1-b: the selection objective, the H1 rule and the slice rule
+
+Item 6.1-b of `super-plan.md`, a name reserved above. The reasons are in ADR-026, ADR-032, ADR-033 and ADR-034. Counts,
+rules and a hash only. This entry says in words what the code below does. A difference between the two is a defect, and
+a new dated entry corrects it. Every number is `citable: no` until a run on `test` says otherwise.
+
+**The code.** `experiments/scripts/select_point.py`, sha256 **`9d0b6dcd52379222ac047f1da852200e900a851bb774a7788d5befcfd25e1391`**, pinned by
+`experiments/tests/test_select_point.py`. The terms of the H1 rule below (which hits, which rate, what a majority is)
+are read as the docstring of `h1_verdict` in that file reads them.
+
+**H1, which decides the arms** (ADR-033, word for word). It compares (gate off, MIXED off) with (gate on, MIXED off) at
+each τ, on a′ **and** on absolute M08:
+- **Adopt gate off** if it has ≥ 1.5× the hits at every τ, and at a majority of τ values its judged rate is within 5
+  points of gate on, on each of the two metrics.
+- **Keep the gate** if gate on is lower by more than 10 points on either metric at a majority of τ values.
+- **Otherwise**, or if the metrics disagree: both arms stay candidates for the objective.
+
+The objective chooses only among the arms the verdict allows: adopt → (gate off, MIXED off); keep → the two gate-on arms;
+otherwise → all three. τ_s stays 0.6.
+
+**The objective.**
+- A point is **eligible** when its manifest is admissible, its workload is validation, its `RUN_ID` does not end in
+  `-explore`, and `rates_reportable` is true.
+- A point **holds δ** when its corrected a′ is ≤ 0.05 (ADR-026's "holds"; nothing can be certified with this floor). When
+  the correction is `consistent: false`, it holds δ only if its judged a′ is ≤ 0.05. A point with no judged hits has no
+  rate and does not hold δ.
+- **Per configuration** (3, 3′, 4 over the arms ADR-033 allows): choose the eligible point that holds δ with the most
+  hits. A tie goes to the higher τ, then to the lower corrected a′.
+- **No point holds δ** for a configuration: it has no operating point at δ. Its validation frontier is reported, and its
+  test point is the one with the lowest corrected a′ (a tie goes to more hits).
+- **The rate a rule reads:** every rule above that reads the corrected a′ (holds δ, the tie, the lowest rate) reads the
+  judged a′ instead when the correction is `consistent: false`.
+- **The 3.5 % row:** the same rule at 0.035, reported as a second row.
+- **Test:** each chosen point runs once on test. No test number informs any choice.
+
+**The reading of Headline B** (`Final_Proposal.md` §9.5). 4 beats 3 when both hold δ on test and 4's hit-rate Wilson
+interval lies wholly above 3's. The intervals overlap → coincident, a pre-registered null. 4 holds δ and 3 does not →
+"4 holds δ where 3 cannot". Neither holds δ → a null, reported with both frontiers.
+
+**The reading against 3′, by slice** (ADR-034). The slices come from the workload: gold SPEC (`doc_ids` all products),
+gold POLICY (all policies), gold MIXED (both), and B-within policy (`probe_kind` `policy-condition`, `policy-region` or
+`policy-kind`). On test, at the points chosen for 3′ and for 4, each slice gets its requests, its hit rate with a Wilson
+interval, and its a′ (read as above). A slice **holds δ** by the same rule as a point. The partition is credited **only
+on the gold POLICY slice**: 4 beats 3′ there when both hold δ and 4's hit-rate interval lies wholly above 3′'s, or "4
+holds δ where 3′ cannot" when only 4 holds it. Otherwise the partition's effect is a null. The B-within policy slice is
+printed beside it, with its interval, and decides nothing. The gold SPEC slice is expected to be close for 3′ and 4 (both
+search inside the product); it is printed, not read.
+
+---
+
+## Entry 12 — 2026-11-15 01:08 +0700 — 6.1-c: the MIXED band
+
+Item 6.1-c of `super-plan.md`, a name reserved above. ADR-016, unchanged.
+
+The MIXED band is **[0.20, 0.60)**: σ_lo 0.20, σ_hi 0.60. It is an on/off arm and is **not swept**. Off is the closed
+band (`LANE_SIGMA_HI=0.20`, the gateway default); on is `LANE_SIGMA_HI=0.60`. Only configuration 4's third arm (gate on,
+MIXED on) runs it (ADR-016, ADR-033).
+
+---
+
+## Entry 13 — 2026-11-15 01:08 +0700 — 6.1-d: θ
+
+Item 6.1-d of `super-plan.md`, a name reserved above. ADR-019, unchanged.
+
+θ is **not swept**, and no range is fixed because none is swept. It is not part of the served rule. It is logged for
+every run as a counterfactual (`source_overlap` against θ), and the run's θ is in the manifest as `cache.theta_run`
+(`REUSE_THETA`; the gateway's default is 0.60).
+
+---
+
+## Entry 14 — 2026-11-15 01:08 +0700 — the reading rules of the three looks
+
+Written before the first look and before the gate-on `RUN_ID`. Item 6.1 of `super-plan.md`; the 12 Nov report
+`docs/learning/tier2-recommendation-for-optimization.md`, sections 2b and 2c. The three looks read validation data, are
+`citable: no`, and each is recorded in a later dated entry that cites this one. The rules are fixed here, before any
+output of a look exists.
+
+**Look 2b** (block C1 of `score_sanity.py`, on the cost run `2026-11-01T21-17-56_cfg4_judgecost`: the same-product
+candidates with similarity ≥ 0.85, those the gate passed against those it refused). On both metrics C1 prints (the share
+judged `INCORRECT`, and the cache-added a′): refused − passed ≥ +15 points on both → the gate filters; ≤ +5 points on
+both → it does not; otherwise, or if the two metrics disagree, not decided. Block C0 must reproduce the verdict of every
+control hit in `judge/records.jsonl` (94 of 94 on the cost run), or the look stops.
+
+**Look 2c** (`replay_sim.py --gap`, configuration 3 against configuration 4 with the gate off, on the stored validation
+vectors). "A gap is expected" when, at a majority of τ values, configuration 3's share of hits that are not "same
+product, same cluster" is at least 5 points above configuration 4's, or configuration 4 has at least 10 more "same
+product, same cluster" hits. Otherwise "a null is expected". The τ values are the seven the script prints, and the test
+is made at each of them. The look only fills the expected-outcome line of Headline B and decides nothing. Its tests T1
+and T2 must find the logged candidate on every request of the run it replays before `--gap` runs.
+
+**The gate-on run** (τ 0.85, identical to `2026-11-14T01-43-29_cfg4_scope-off` except `SUPPORT_GATE=on`, judged, its
+SUPPORT refusals through the same counterfactual pass). The same reading as 2b, on its own refusals. It is not a sweep
+point and decides nothing.
+
+**For every look:** none changes Entries 9–14. A change needs a new dated entry with its reason.
+
+---
+
+## Entry 15 — 2026-11-15 02:13 +0700 — exploratory look 2b: the counterfactual judge pass on the cost run (item 6.1)
+
+Exploratory, `citable: no`, on validation data. Item 6.1 of `super-plan.md`. It reads by the rule of Entry 14, which was
+fixed and hashed before this look's first output (the first output is dated 2026-11-15 01:09 +0700, after Entries 9–14
+of 01:08), and it changes none of Entries 9–14. Counts only: no question, answer or evidence text is in this entry.
+
+**What ran.** `export_sanity.py`, `make judge-sanity` and `score_sanity.py`, copied unchanged from the 12 Nov report's
+Appendix A (steps 5 and 6) into the trail's `evidence/`. Input: the cost run `2026-11-01T21-17-56_cfg4_judgecost`: 503 rows,
+the 409 judged candidates (each is a MISS, with the new question and the candidate's stored answer) and the 94 hits as
+controls. The judge pass ran 2026-11-15 01:09:55 to 01:23:46 +0700: 166 `CORRECT`, 337 `INCORRECT`, 0 `UNPARSED`. Pressure was
+1 before the first verdict, then 2 at 35 of 39 samples and 1 at 4, never 4.
+
+**Block C0.** 94 of 94 controls get the verdict that `judge/records.jsonl` holds. The path is comparable.
+
+**Block C1** (same-product candidates with similarity ≥ 0.85: 88 the gate passed, 105 it refused):
+- Judged `INCORRECT`: passed 27/88 = 0.307; refused 39/105 = 0.371; refused − passed = **+0.065**.
+- Cache-added a′: passed 18/88 = 0.205; refused 16/105 = 0.152; refused − passed = **−0.052**.
+
+**The reading, by Entry 14's rule.** The rule: refused − passed ≥ +15 points on both metrics → the gate filters; ≤ +5 points
+on both → it does not; otherwise, or if the two metrics disagree, not decided. The judged rate gives +6.5 points (above
++5 and below +15) and a′ gives −5.2 points. Neither "both" holds. The verdict is **not decided**.
+
+---
+
+## Entry 16 — 2026-11-15 02:13 +0700 — exploratory look 2c: configuration 3 against configuration 4 with the gate off, simulated (item 6.1)
+
+Exploratory, `citable: no`, on validation data, no model. Item 6.1 of `super-plan.md`. It reads by the rule of Entry 14
+and changes none of Entries 9–14. Counts only.
+
+**What ran, and the fallback.** `replay_sim.py`, copied unchanged from the 12 Nov report's Appendix A (step 7), on the stored
+validation vectors (`data/v1-draft/workload/vectors.json`).
+- Self-test on `2026-11-14T01-43-29_cfg4_scope-off` (today's served rule): T1 holds (346 candidates, largest difference
+  0.00000, none above 0.005), but T2 finds the logged candidate on **462 of 606** requests, not 606 of 606. The script's T2
+  reads run-time namespaces without ADR-024, and that run's namespaces carry it.
+- So, as Entry 14 and the design allow, the look ran on the cost run `2026-11-01T21-17-56_cfg4_judgecost`: T1 on 503
+  candidates (0.00000), T2 on **622 of 622**. `--gap` ran on the cost run on 2026-11-15 at 01:25 +0700. The simulated histories
+  therefore use the cost run's retrieved chunks, not those of today's served rule.
+
+**Block G1** (606 requests with a `product_id`; gate off; labels from `cluster_id`; no verdicts). Share not = the share of hits
+that are not "same product, same cluster":
+
+| τ | config 3: hits | same product, same cluster | share not | config 4: hits | same product, same cluster | share not | share 3 − share 4 | same-cluster hits 4 − 3 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.85 | 233 | 131 | 0.438 | 201 | 129 | 0.358 | +0.080 | -2 |
+| 0.87 | 208 | 132 | 0.365 | 185 | 129 | 0.303 | +0.063 | -3 |
+| 0.90 | 169 | 128 | 0.243 | 158 | 126 | 0.203 | +0.040 | -2 |
+| 0.92 | 157 | 124 | 0.210 | 150 | 123 | 0.180 | +0.030 | -1 |
+| 0.94 | 129 | 101 | 0.217 | 125 | 101 | 0.192 | +0.025 | +0 |
+| 0.96 | 100 | 79 | 0.210 | 99 | 79 | 0.202 | +0.008 | +0 |
+| 0.98 | 51 | 45 | 0.118 | 50 | 45 | 0.100 | +0.018 | +0 |
+
+**The reading, by Entry 14's rule.** "A gap is expected" when, at a majority of τ values, configuration 3's share of hits
+that are not "same product, same cluster" is at least 5 points above configuration 4's, or configuration 4 has at least 10
+more "same product, same cluster" hits. The first clause holds at 2 of the 7 τ values (0.85 and 0.87). The second holds at
+none: configuration 4 never has more of those hits than configuration 3. Two of seven is not a majority. The verdict is
+**a null is expected**. This fills the expected-outcome line of Headline B and decides nothing.
+
+---
+
+## Entry 17 — 2026-11-15 02:13 +0700 — exploratory look: the gate-on run at τ 0.85 (item 6.1)
+
+Exploratory, `citable: no`, on validation data. Item 6.1 of `super-plan.md`. It reads by the rule of Entry 14 and changes
+none of Entries 9–14. It is not a sweep point and decides nothing. Counts only.
+
+**The run.** `2026-11-15T01-25-39_cfg4_gate-on-explore`: validation, configuration 4, `SUPPORT_GATE=on`, MIXED off, τ 0.85,
+`CACHE_CAPACITY=156`, `SCOPE_ARM=off`, cold cache (`make cache-reset`). Its `RUN_ID` is later than Entries 9–14 and ends in
+`-explore`, so `select_point.py` refuses it. `make run-manifest-check`: `admissible: true`, `support_gate: on`. 606 sent, 16
+skipped, 0 shed; the gateway's last line is `run ended cleanly`; pressure 1 at all 24 samples. Judged by `judge-v1`: 606
+records, 366 `CORRECT`, 240 `INCORRECT`, 0 `UNPARSED`, `rates_reportable` true. Its manifest equals the arm-off run
+`2026-11-14T01-43-29_cfg4_scope-off` in the nine compared settings (`evidence/manifest-compare.txt`); only the gate, the
+`run_id`, times, gateway SHA and `dirty`, process IDs and `records.by_cache` differ.
+
+**Gate off to gate on, at τ 0.85** (`evidence/gate-on-vs-off.txt`):
+
+| | gate off | gate on |
+| :--- | ---: | ---: |
+| hits of 606 | 180 | 96 |
+| a′: `k′`, size of `E`, `n` | 22, 115, 180 | 17, 70, 96 |
+| a′ judged | 0.122 | 0.177 |
+| a′ corrected | 0.0597 | 0.1302 |
+| absolute M08 judged | 71/180 = 0.394 | 40/96 = 0.417 |
+| absolute M08 corrected | 0.4287 | 0.4653 |
+| M20, the miss path | 174/426 = 0.408 | 200/510 = 0.392 |
+
+**The counterfactual pass on its own SUPPORT refusals.** 333 rows (237 candidates, 96 controls), judged 02:04:08 to 02:11:58
++0700: 112 `CORRECT`, 221 `INCORRECT`, 0 `UNPARSED`; pressure 1 at all 32 samples.
+- **Block C0:** 96 of 96 controls get the verdict that `judge/records.jsonl` holds.
+- **Block C1** (same-product candidates with similarity ≥ 0.85: 96 passed, 71 refused by SUPPORT): judged `INCORRECT`
+  passed 40/96 = 0.417, refused 28/71 = 0.394, refused − passed = **−0.022**; cache-added a′ passed 17/96 = 0.177, refused
+  8/71 = 0.113, refused − passed = **−0.064**.
+
+**The reading, by Entry 14's rule** (the same as 2b, on this run's own refusals): refused − passed is −2.2 points on the
+judged rate and −6.4 points on a′. Both are at most +5. The verdict is **the gate does not filter**, on this run.
+
+---
+
+## Entry 18 — 2026-11-15 13:09 +0700 — M22, the reuse oracle (item 6.1, review change 1)
+
+Written after the code and its tests are final, and before item 6.2 starts. Item 6.1 of `super-plan.md`; trail
+`docs/work/2026-11-14-sweep-preregistration/` (design §3.10, the author's review request). It cites Entries 9–17 and edits
+none of them. The oracle's rule, counts, rates and limits are in `contracts/metrics.md`, M22 (`counting-v3`, 2026-11-15);
+they are not restated here. Counts and hashes only: no question, answer or evidence text is in this entry. Every number is
+`citable: no`.
+
+**The code.** `experiments/scripts/reuse_oracle.py`, sha256 **`a41616a6e53ba50dcf8a9c816d4770e51a38305e32ac407ea4227c38ddfd511f`**, pinned by `experiments/tests/test_reuse_oracle.py`.
+It reads `raw/requests.jsonl` and the workload file, and no verdict.
+
+**Use.** M22 is printed beside M07 and M08 at every point, and never read by the objective. `select_point.py` does not read
+it, so this entry changes none of Entries 9–14: their text is as hashed, and `point_metrics.py` (Entry 9) and
+`select_point.py` (Entry 11) are the files those entries name.
+
+**Golden values** (the main session's own count, separate code, 2026-11-15). `n`, `S`, `H`, `TP`, `FM`, label false hits:
+the arm-off run `2026-11-14T01-43-29_cfg4_scope-off` gives 606, 232, 180, 147, 85, 33; the gate-on run
+`2026-11-15T01-25-39_cfg4_gate-on-explore` gives 606, 232, 96, 76, 156, 20. `reuse_oracle.py` gives the same on both.
+
+**The limit.** The labels come from clusters that were built (ADR-013), so a label false hit can be judged right. M22 says
+nothing about whether an answer is right; that is M08.
