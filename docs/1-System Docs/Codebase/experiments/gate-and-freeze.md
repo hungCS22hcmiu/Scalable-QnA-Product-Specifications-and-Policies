@@ -1,6 +1,6 @@
 # `experiments/scripts/` — the corpus gate and the freeze
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `corpus_gate.py` (1,908 lines), `freeze_corpus.py` (823). The
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `corpus_gate.py` (1,907 lines), `freeze_corpus.py` (823). The
 criteria are `docs/data-card.md` §7; the decisions are ADR-014 (G1 recorded as failed) and ADR-015 (the freeze).
 
 ## 1. Purpose
@@ -35,7 +35,9 @@ check it is using the same data. They serve **C1** and **C3**.
   `check_split_files`: the split files are re-derived from the whole file and hashed with it). It reads files only.
   **A stage-1 failure stops the run before anything is embedded.**
 - **Stage 2, retrieval** (needs `make ingest`): G1 and G2, with retrieval **scoped by each question's `product_id`**,
-  as a run's is. The unscoped result is reported beside it, never gated on.
+  as a run's is. The unscoped result is reported beside it, never gated on. Stage 2 calls `rag.retrieve.retrieve`,
+  so a **re-run today uses the ADR-020 and ADR-021 retrieval**, not the freeze's: that is how G1 was re-measured at 26
+  on 31 Oct 2026. The freeze's record (`data/v1-freeze.json`, G1 21) is not rewritten.
 
 **The gate's overlap is not the rule's.** The rule's containment is asymmetric and defined between a question and a
 cached entry. The gate compares two questions, so it uses symmetric Jaccard over the two top-5 sets. It is a corpus
@@ -78,9 +80,10 @@ paths), and the two-run comparison.
 
 - **Reading the gate's Jaccard as the rule's overlap** mixes a corpus property with an operating value.
 - **A capacity from the whole workload file** instead of the run file would make the cache too large for the run.
-- **`v1` failed G1** (21 trap pairs against about 50). This is recorded, not hidden: it limits the power to show C1
-  on same-product traps (ADR-014).
+- **`v1` failed G1** (21 trap pairs against about 50; 26 on today's retrieval). This is recorded, not hidden: it limits
+  the power to show C1 on same-product traps (ADR-014).
+- **A re-run measures today's retrieval**, not the frozen one (above). Say which one a G1 number comes from.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`; `corpus_gate.py` changed only in its docstring since `29b24a6`.

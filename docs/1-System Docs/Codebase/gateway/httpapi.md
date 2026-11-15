@@ -1,7 +1,7 @@
 # `gateway/internal/httpapi/` — the HTTP endpoints and the request path
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `handler.go` (751 lines), `cascade.go` (227), `invalidate.go`
-(155), `browse.go` (145), `types.go` (79), `doc.go`, and 15 test files (89 tests). Governing contracts:
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `handler.go` (870 lines), `cascade.go` (351), `invalidate.go`
+(155), `browse.go` (145), `types.go` (83), `doc.go`, and 18 test files (106 tests). Governing contracts:
 `interfaces.md` §A (`/ask`), §E (`/invalidate`), §H (the record).
 
 ## 1. Purpose
@@ -30,12 +30,16 @@ together. It serves **S1, S2, C1, C2 and C3** at their meeting point.
 
 `Handler` holds the dependencies (cache, RAG client, embedder, thresholds, lane band, admission pool,
 coalescing group, dependency map, epoch source, evaluation log, counters, catalog) and the run labels
-(`RunID`, `ConfigID`, `Mutation`, `SupportGate`). `NewHandler` builds it; `cmd/gateway` sets the rest.
+(`RunID`, `ConfigID`, `Mutation`, `SupportGate`, and `ScopeOn` with the document metadata `DocMeta` for the scope arm).
+`NewHandler` builds it; `cmd/gateway` sets the rest.
 
-**1. Decode and set up.** Only `POST`, with a JSON body that has a `question`. The Tier-1 key is computed **once**
+**1. Decode and set up.** Only `POST`. `decodeAsk` reads the body through a limit of 8,192 bytes (`maxAskBody`): the
+declared length first, then the JSON object, then the rest of the body through the same reader, so even a small object
+followed by padding hits the limit. Over it: `413`. A body that is not JSON or has an empty `question`: `400`. A blank
+`product_id`: `400` (ADR-025). All three return **before any record exists**. Then the Tier-1 key is computed **once**
 (`cache.Key(cache.Normalize(question), product_id)`) and reused for the Tier-1 lookup, the coalescing key and Tier
 2's `t1_key`, so the formula cannot drift. The record is created with its run labels (`support_gate`,
-`mixed_lane`, `config_id`, `mutation`) already set, and **one deferred function writes it**: whatever path returns,
+`mixed_lane`, `scope_arm`, `config_id`, `mutation`) already set, and **one deferred function writes it**: whatever path returns,
 exactly one record is logged, and the demo counters are bumped from the same record.
 
 **2. Tier 1.** `Cache.Get`. A hit whose entry is **tombstoned** (`Deps.Invalidated`) is refused, named in
@@ -58,14 +62,20 @@ the containment counterfactual, the candidate, and `tier2_search_failed`.
 **6. A miss.** Inside `Generations.Do(t1Key, …)` (coalescing), the leader:
 1. takes a permit (`Admission.Acquire`), released when the closure ends;
 2. calls `RAG.Answer` with the chunk IDs it already retrieved, so the server does not retrieve again;
-3. **the epoch guard**: reads the epoch and, on any difference from `Answer`'s epoch or a read error, discards
+3. **a fallback answer returns here** (`result.NoAnswer`, ADR-029): before an `entry_id` exists and before the epoch
+   guard, so nothing below runs and nothing is stored; the generation is marked `NoAnswer` and the record says
+   `no_answer: true`;
+4. **the epoch guard**: reads the epoch and, on any difference from `Answer`'s epoch or a read error, discards
    the write-back (`writeback_discarded: true`) but still returns the answer;
-4. mints one `entry_id` and computes the new entry's **own** lane and namespace from the answer's sources (not the
+5. mints one `entry_id` and computes the new entry's **own** lane and namespace from the answer's sources (not the
    query's);
-5. writes Tier 1 (`Put`) and, if there is a vector, Tier 2 (`PutTier2`, with `t1_key` and `dataset_epoch`). A
+6. **the scope arm's write side**, only with `ScopeOn`: if `reuse.DecideScope` says the answer may be shared, the
+   Tier-2 key becomes the projected vector (`reuse.Project`) and the namespace the policy document alone
+   (`reuse.SharedNamespace`), with scope `shared`. With the arm off, the scope is `product` and nothing changes;
+7. writes Tier 1 (`Put`) and, if there is a vector, Tier 2 (`PutTier2`, with `t1_key`, `dataset_epoch` and `scope`). A
    failed write **never fails the request**: the generation is the most expensive thing in the system;
-6. **registers** the dependencies (`Deps.Register`) whatever the two writes returned, with no context;
-7. touches the entry, then trims to `CACHE_CAPACITY` (`TrimToCapacity`) and logs any victims.
+8. **registers** the dependencies (`Deps.Register`) whatever the two writes returned, with no context;
+9. touches the entry, then trims to `CACHE_CAPACITY` (`TrimToCapacity`) and logs any victims.
 
 **7. The outcome switch**, after `Do` returns, in fixed precedence: `ErrShed` → `SHED` (503, `Retry-After: 2`);
 this request's own client gone → `ABANDONED` (nothing written); any other error → `GENERATION_FAILED` (502);
@@ -81,16 +91,23 @@ permit wait, finding F-N). `stratumHeader` reads the load generator's stratum la
 
 1. **No retrieval, or a retrieval with zero chunks → no candidate.** Checked before any namespace is derived:
    otherwise the SPEC lane would fall back to the `product_id` alone and could serve an entry with no evidence.
-2. `reuse.Classify` gives the lane; `reuse.Namespace` gives the namespace. An empty namespace → no search.
-3. **One scoped search**, `NearestTier2InNamespace(vec, ns, 1)`. k = 1 is enough: every result is in the
-   namespace, so the most similar one is the best one. A search **error** sets `SearchFailed` (run rule 12: the run
-   is then inadmissible) and degrades to a miss.
+2. `reuse.Classify` gives the lane (kept as `QueryLane`, logged as `query_lane`); `reuse.Namespace` gives the
+   namespace. An empty namespace → no search.
+3. **`productCandidate`: one scoped search**, `NearestTier2InNamespace(vec, ns, 1)`. k = 1 is enough: every result is
+   in the namespace, so the most similar one is the best one. A search **error** sets `SearchFailed` (run rule 12: the
+   run is then inadmissible) and degrades to a miss.
 4. **A tombstoned candidate is dropped** before it is judged: a miss with no cause.
-5. `reuse.DecideLane` gives the lane verdict; if `similarity ≥ τ`, `reuse.Decide` computes the **containment
-   counterfactual** (logged, never served).
-6. `reuse.Judge` gives the one cause, with **this request's** evidence (`retrieved.Texts`, `retrieved.ChunkIDs`),
-   never the entry's sources, and with `h.SupportGate`, the same field that labels the record.
-7. One log line shows both verdicts side by side.
+5. **`judge`** runs for one candidate: `reuse.DecideLane` gives the lane verdict and the threshold it applies
+   (`NSDecision.Tau`: τ, or τ_P for a shared candidate); if the similarity clears it, `reuse.Decide` computes the
+   **containment counterfactual** (logged, never served); `reuse.Judge` gives the one cause, with **this request's**
+   evidence (`retrieved.Texts`, `retrieved.ChunkIDs`), never the entry's sources, and with `h.SupportGate`, the same
+   field that labels the record. `apply` copies the verdict into the outcome.
+6. **`sharedCandidate`, only with the scope arm on**, for a POLICY request that did not serve: if the product and the
+   policy document have the same category (`reuse.CanShare`), a second search in the shared namespace with the
+   projected vector, judged against τ_P. It replaces the outcome only if it **serves** (`HitScope` = `shared`, and the
+   response's `namespace` is then the shared one); otherwise it fills only `SharedSimilarity` and `SharedCause`. An
+   entry in that namespace whose scope is not `shared` is ignored. The search span is the sum of both searches.
+7. `logCascade` writes one log line per judged candidate, with both verdicts side by side.
 
 `stageTimings` holds §F's four hit-path spans (Tier 1, embed, search, rule). `tier2Outcome` is returned even for a
 refused candidate, so a refusal still logs its similarity.
@@ -111,7 +128,7 @@ list when there is no catalog). Neither is on a measured path.
 
 ### `types.go`
 
-`askRequest` (`question`, optional `product_id`) and `askResponse` (§A: `answer`, `cache`, `latency_ms`,
+`askRequest` (`question`, and `product_id`, required since ADR-025) and `askResponse` (§A: `answer`, `cache`, `latency_ms`,
 `similarity`, `source_overlap`, `sources`, `model_used`, `request_id`, plus the extensions `lane`, `namespace`,
 `reuse_rule` and `overlap_decision`), and the `cache` outcome names (`TIER1_HIT`, `TIER2_HIT`, `MISS`, `SHED`,
 `ABANDONED`, `GENERATION_FAILED`). `overlap_decision` is in the **response** only, not in the evaluation record. The
@@ -126,12 +143,12 @@ gateway never sent).
 
 ## 5. Tests that pin it
 
-89 tests in 15 files, all against fakes. Item 1.2's rule: **every exit path of `Ask` has a test asserting both its
+106 tests in 18 files, all against fakes. Item 1.2's rule: **every exit path of `Ask` has a test asserting both its
 response and its record**.
 
 | File | Tests | Covers |
 | :--- | ---: | :--- |
-| `ask_test.go` | 20 | each exit path, coalescing wraps admission, no sharing across products, write-back failure still serves |
+| `ask_test.go` | 21 | each exit path, coalescing wraps admission, no sharing across products, write-back failure still serves, a missing `product_id` gets 400 |
 | `cause_test.go` | 16 | the refusal cause on every path, including a stale server (`NOT_SCORED`) |
 | `generatems_test.go` | 8 | `t_generate_ms` on leaders, followers, failures |
 | `support_gate_test.go` | 8 | both gate arms, labelled and behaving as labelled |
@@ -140,7 +157,10 @@ response and its record**.
 | `invalidate_test.go` | 7 | every status of `POST /invalidate` |
 | `epoch_guard_test.go` | 6 | the write-back guard discards on any epoch difference |
 | `invalidation_test.go` | 4 | a tombstoned entry is refused on Tier 1 and dropped on Tier 2 |
-| others | 6 | the answer store, the MIXED arm, promotion, a Tier-2 search error |
+| `scope_test.go` | 9 | the scope arm and the fallback: the record's seven fields, the shared search, the write side, a `no_answer` answer that stores nothing |
+| `bodylimit_test.go` | 6 | the 8 KiB limit in every form (declared length, a long object, padding after it) → 413 |
+| `policy_product_test.go` | 1 | ADR-024: a POLICY entry of another product is never a candidate |
+| others | 6 | the answer store (2), the MIXED arm (2), promoted Tier-1 keys (1), a Tier-2 search error (1) |
 
 ## 6. Silent failures to watch
 
@@ -149,11 +169,13 @@ response and its record**.
 - **Feeding the support gate the entry's sources** instead of the fresh retrieval would score the old answer
   against its own evidence.
 - **A new return path** that bypassed the deferred emit would lose its record. Keep the single deferred emit.
-- **Records lost at shutdown** (F-F) and the null permit wait on the fast path (F-N): see
-  [`telemetry.md`](telemetry.md).
+- **The null permit wait on the fast path** (F-N): see [`telemetry.md`](telemetry.md). Records lost at shutdown (F-F)
+  were fixed in `29da622` ([`cmd-gateway.md`](cmd-gateway.md)).
+- **A fallback answer that reached the write-back** would be served to later questions as "no detail". The return in
+  step 3 sits before the entry ID is minted, and `scope_test.go` pins that nothing is stored.
 - **`CONFIG_ID` only labels the record today.** Every configuration runs the same path until item 6.0 builds
   configuration selection.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

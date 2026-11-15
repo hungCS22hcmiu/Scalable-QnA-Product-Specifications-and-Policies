@@ -1,8 +1,9 @@
 # Tier 1 — the exact-match cache, from the idea to the mechanism
 
-**For:** a reader who is new to this project · **Describes:** the code at commit `2eb64af` (30 Oct 2026),
-checked on 30 Oct 2026. The only uncommitted changes in `cache/` and `httpapi/` are edits to comments. The
-decisions behind it go up to ADR-019.
+**For:** a reader who is new to this project · **Describes:** the code at commit `4c1affe` (14 Nov 2026),
+`decisions.md` up to ADR-031. The Tier-1 key and `Normalize` have not changed since 30 Oct (`2eb64af`). What
+changed around them: every request must carry a `product_id` (ADR-025), the handler refuses an oversized
+body (413), and an answer the model could not give is never written (ADR-029).
 **About the numbers:**
 - **The examples use questions written for this document.** The three-step demo in §8 follows the
   `dev-v0` demo of `Tier 2.md` §9. `dev-v0` was retired on 29 Oct 2026, so those parts show how the
@@ -130,10 +131,11 @@ keys. For the question "Is it waterproof?":
 | :--- | :--- |
 | `product-headphones-03` | `t1:66c1459b…` |
 | `product-headphones-04` | `t1:db5773db…` |
-| none | `t1:98dfede8…` |
+| none | `t1:98dfede8…` (the code computes it, but no request reaches it: see below) |
 
-- **A request with no `product_id` is its own partition.** It never reads or writes a product's key. It is
-  not a wildcard.
+- **Every request must carry a `product_id`** (ADR-025, since 8 Nov 2026). A request without one gets `400`
+  before Tier 1 runs. The code would still treat "no product" as its own partition, never as a wildcard,
+  but the gateway no longer lets such a request through.
 - **The zero byte matters.** Without it, `"ab"` + `"c"` and `"a"` + `"bc"` would hash the same
   (`TestKeySeparatorIsUnambiguous`).
 - **The cost:** a policy question asked on many product pages gets one Tier-1 entry per page. On `v1` this
@@ -143,7 +145,7 @@ keys. For the question "Is it waterproof?":
 
 ```mermaid
 flowchart TD
-    A["POST /ask<br/>question, optional product_id"] --> K["compute the key once"]
+    A["POST /ask<br/>question and product_id<br/>(over 8 KiB: 413;<br/>empty question or blank product_id: 400)"] --> K["compute the key once"]
     K --> R{"HGETALL t1:key"}
     R -- "Redis error, or a record that cannot be read" --> E(["HTTP 500"])
     R -- "no such key" --> M["Tier 1 miss<br/>go on to Tier 2"]
@@ -199,7 +201,9 @@ eviction it would keep serving an entry the cache no longer holds (`TestNoOrphan
 
 **The miss write-back** runs inside the coalesced generation, so a group of identical questions writes it
 once. It does not run at all if the dataset epoch moved while the model was writing (the epoch guard,
-invariant 3): then neither tier is written and the client still gets the answer. A failed Tier-1 write is
+invariant 3): then neither tier is written and the client still gets the answer. It also does not run when
+the model found no answer and the fixed fallback sentence was served (ADR-029): a stored "no detail" would
+be served to later questions that the facts can answer ([`Pipelines/write-back.md`](Pipelines/write-back.md)). A failed Tier-1 write is
 logged and never fails the request, because the generation is the most expensive thing in the system.
 
 **The promotion** is the delicate one. It runs in the background, so a trim or a purge of the same entry can
@@ -250,7 +254,8 @@ character after it.
 
 ## 8. Example B — the life of one entry
 
-**Setting.** Follows the `dev-v0` demo of `Tier 2.md` §9: cold cache, gate on, no `product_id`. The results
+**Setting.** Follows the `dev-v0` demo of `Tier 2.md` §9: cold cache, gate on, no `product_id` (that demo
+predates ADR-025; today the same steps need a `product_id`, which changes every key but no step). The results
 and times of steps 1 to 3 are from the recorded demo (run 2). The keys and the contents of Redis are
 computed from the code. Steps 4 to 6 follow from the code and the tests, and are not recorded runs.
 
@@ -273,11 +278,11 @@ Step 3 is where one entry gets a second key. Step 6 shows why the set exists: th
 
 ## 9. Example C — one question, three pages
 
-The question "Is it waterproof?" is asked on `product-headphones-03`, on `product-headphones-04` and with no
-`product_id`. The three keys in §3 are different, so the first request on each page is a miss, and each
-page gets its own answer, from its own product's chunks.
+The question "Is it waterproof?" is asked on `product-headphones-03` and on `product-headphones-04`. The two
+keys in §3 are different, so the first request on each page is a miss, and each page gets its own answer,
+from its own product's chunks. (A third request with no `product_id` would get `400` since ADR-025.)
 
-Without `product_id` in the key, the first answer would be served to all three pages. For the pages of two
+Without `product_id` in the key, the first answer would be served to both pages. For the pages of two
 different products that is a false hit. No rule would see it, because Tier 1 runs none. This is why the
 author kept the product in the key (ADR-018).
 
@@ -321,17 +326,18 @@ groups. On the test split Tier 1 therefore cannot give a wrong answer. This says
 | # | Trap | What stops it | It still gets through when |
 | :---: | :--- | :--- | :--- |
 | 1 | **Normalisation collision.** `1.5 m` and `15 m`; `-10 °C` and `10 °C`; `15%` and `$15`; `Model A-1` and `Model A1` all become one key | **nothing**: Tier 1 runs no rule. G3 keeps them out of the workload | always, in real traffic |
-| 2 | **Same words, another product** | `product_id` in the key | the request carries no `product_id`: all such requests share one partition |
+| 2 | **Same words, another product** | `product_id` in the key | no longer: a request without a `product_id` is refused with `400` (ADR-025) |
 | 3 | **A stale answer after an edit** | purge, tombstone, epoch guard | a purge misses an entry (completeness below 1) |
 | 4 | **A Tier-2 decision repeated by Tier 1** (see below) | nothing | a Tier-2 false hit is promoted |
 | 5 | **A foreign entry from an earlier run** | run rule 11: `make cache-reset` before each measured run | the reset is skipped |
-| 6 | **Only punctuation.** `???` and `!!!` both normalise to the empty string, so they share one key. The handler rejects only an empty *raw* question | — | always, for such input. Not checked against the workload, but a full-sentence question cannot normalise to empty. Harmless in practice: such a request asks nothing |
+| 6 | **Only punctuation.** `???` and `!!!` both normalise to the empty string, so they share one key. The handler rejects an empty *raw* question, a blank `product_id` (`400`) and a body over 8 KiB (`413`), not a question of punctuation only | — | always, for such input. Not checked against the workload, but a full-sentence question cannot normalise to empty. Harmless in practice: such a request asks nothing |
 
 **False misses** (the model runs although a Tier-1 answer could exist):
 - the wording differs by more than case, white space and punctuation (§3). Tier 2 may still catch it;
 - the same question is asked with a different `product_id`: one entry per page (zero cost on `v1`);
 - the entry was evicted by the LRU bound, or purged, or refused by a tombstone;
-- the Tier-1 record was never written, because the epoch moved or the write failed.
+- the Tier-1 record was never written, because the epoch moved, the write failed, or the model found no
+  answer and the fallback sentence was served (ADR-029).
 
 ### Open point: a promoted key repeats a Tier-2 decision
 
@@ -340,10 +346,12 @@ identical request is served by Tier 1, which checks nothing. If the Tier-2 decis
 **repeats it on every later request** until the entry is evicted or purged.
 
 Those later hits are logged as `TIER1_HIT`, not `TIER2_HIT`. The workload repeats questions (Zipf), so this
-will happen. `interfaces.md` §D already warns that a Tier-1 false hit has no bucket in the two-cause split
-of the evaluation, because no rule ran. No ADR or contract section yet says how a repeated promoted hit is
-counted. This is a reading of the code, not a measurement. It is worth settling before Phase 6, and item
-7.3 (the tier mix with promotion on and off) is the natural place to measure it.
+will happen. **How it is counted is now settled** (`metrics.md`, `counting-v1`, 1 Nov 2026): a Tier-1 hit is
+judged like any hit, and its error layer (R7) comes from the MISS that wrote its entry, for a promoted key
+too. A repeated false hit through a promoted key counts in M08 each time it is served, so a Zipf run weights a
+popular wrong answer by its popularity, and says so (R4). Item 7.3 (the tier mix with promotion on and off)
+measures how much this happens. The judged runs of Phase 6 replay each question once, so there it cannot
+repeat.
 
 ## 12. What Tier 1 leaves in the log, and how it is measured
 
@@ -359,6 +367,7 @@ A Tier-1 hit writes one evaluation record (`interfaces.md` §H) with:
 | `refusal_cause` | `null`: nothing was judged |
 | `t_embed_ms`, `t_search_ms`, `t_overlap_ms` | `null`: those stages did not run |
 | `invalidated_entry_id` | set only when a tombstone refused a Tier-1 entry (the request is then a MISS) |
+| `scope_arm`, `no_answer` and the other scope fields | `scope_arm` names the arm (`off`); `no_answer` is `false`; the Tier-2 and scope fields are `null` ([`Codebase/gateway/telemetry.md`](Codebase/gateway/telemetry.md)) |
 
 **In the evaluation:**
 - **Configuration 2, "Tier 1 only"**, measures exact repeats within a product (ADR-018). **It cannot be

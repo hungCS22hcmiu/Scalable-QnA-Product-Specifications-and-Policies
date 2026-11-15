@@ -1,6 +1,6 @@
 # `experiments/scripts/` — the invalidation tools
 
-**Describes:** commit `29b24a6` (30 Oct 2026); last changed in `68d732e` (item 4.4). **Files:** `update_set.py` (224
+**Describes:** commit `4c1affe` (14 Nov 2026); the code last changed in `68d732e` (item 4.4). **Files:** `update_set.py` (224
 lines), `update_set_check.py` (836), `score_update_set.py` (182), `epoch_race_check.py` (597), `cache_reset.py` (136).
 **The system view** is in [`Invalidation.md`](../../Cache_Invalidation/Invalidation.md) and
 [`Update set.md`](../../Cache_Invalidation/Update%20set.md); this doc says what each script does.
@@ -35,6 +35,8 @@ and a fill; snapshots before and after the 20 edits (through `rag.edit.apply`); 
 (through `rag.edit.restore`) and checking its text and vector; then the scorer. It runs its own `rag.server` and
 gateway with **their own epoch file**, so `data/dataset-epoch` is never touched, and with **no cache bound**, so no
 eviction can look like a purge. Exit codes: 0 every check passed · 1 a check failed · 2 "race not forced" (re-run).
+**Since ADR-025** it sends a question's `product_id` only when the record has one, so if it picks one of the 16
+validation records without one, that request gets `400`. A re-run must skip them.
 
 ### `score_update_set.py` — `make update-set-score EVIDENCE=<folder>`
 
@@ -82,7 +84,9 @@ scan of every `t1:*` key.
 - **A reset under a running gateway on another port** is not refused (only 8080, 18080 and 18081 are checked).
 - **A completeness run with the support gate on** can hide a missed purge in the re-ask (ADR-009); the snapshot
   comparison still catches it.
+- **The time and memory readings of the three runs of 29 Oct are void** (ADR-017: the prompt cache was on then);
+  completeness and precision stand.
 
 ## 7. Commit
 
-`29b24a6`; last changed in `68d732e`.
+`4c1affe`; the code last changed in `68d732e`.

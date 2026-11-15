@@ -1,6 +1,6 @@
 # `gateway/internal/coalesce/` — one generation for identical questions in flight
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `coalesce.go`, `coalesce_test.go`.
+**Describes:** commit `4c1affe` (checked 14 Nov 2026; the code is unchanged since `29b24a6`, 30 Oct). **Files:** `coalesce.go`, `coalesce_test.go`.
 **The system view** is in [`Admission Control.md`](../../Admission%20Control/Admission%20Control.md) §6.
 
 ## 1. Purpose
@@ -73,4 +73,4 @@ In `httpapi`: `TestCoalescingWrapsAdmission` (one permit for N identical misses)
 
 ## 7. Commit
 
-`29b24a6`. The package last changed in `8d637f7` (item 1.2).
+`4c1affe` (checked 14 Nov 2026; unchanged since `29b24a6`). The package last changed in `8d637f7` (item 1.2).

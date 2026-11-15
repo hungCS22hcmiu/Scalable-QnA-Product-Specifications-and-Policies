@@ -1,6 +1,6 @@
 # Scalable QA Platform for E-Commerce
 
-A high-concurrency **Go gateway** that lets a single 16 GB MacBook M1 serve a Retrieval-Augmented
+A high-concurrency **Go gateway** that lets one machine with a fixed hardware envelope serve a Retrieval-Augmented
 Generation assistant for e-commerce product specifications and store policies — under concurrent
 load, without swapping, and without serving wrong or stale answers.
 
@@ -118,7 +118,7 @@ epoch guard discards a write-back whose sources changed mid-generation. Built in
 
 | Layer | Choice | Why |
 | :--- | :--- | :--- |
-| Gateway | **Go** | Goroutines, a channel-based counting semaphore with a bounded wait queue (`admission`), a hand-rolled `singleflight`-style coalescer (`coalesce`) — no `x/sync` dependency; a dependency map (`deps`) with one writer goroutine and an `atomic.Pointer` copy-on-write snapshot of invalidated entries; ~20 MB idle in a 16 GB budget where a Python equivalent with an ML runtime would cost ~2 GB — roughly one concurrent generation slot |
+| Gateway | **Go** | Goroutines, a channel-based counting semaphore with a bounded wait queue (`admission`), a hand-rolled `singleflight`-style coalescer (`coalesce`) — no `x/sync` dependency; a dependency map (`deps`) with one writer goroutine and an `atomic.Pointer` copy-on-write snapshot of invalidated entries; ~20 MB idle in a fixed memory budget where a Python equivalent with an ML runtime would cost ~2 GB — roughly one concurrent generation slot |
 | Cache + vector search | **Redis** (RedisVL) | Sub-ms lookups, exact FLAT vector index, one store for both tiers. It holds only derived state: the corpus of record is the versioned files, so there is no database server (ADR-007) |
 | RAG service | **Python** (LlamaIndex) | Ingestion, chunking, retrieval — invoked only on a miss |
 | LLM | **Qwen 3.5 2B** via Ollama, `q4_K_M`, `think: false` | **Chosen by measurement, not reputation** — the smallest of five candidates that passed the RAG-QA screen, by Ollama's own estimate of 1.7 GB resident; the measured footprint at load is about 3.0–3.1 GB (read with `footprint`, ADR-017); runs natively, since Docker on macOS has no Metal passthrough |

@@ -1,9 +1,9 @@
 # The whole request — one question, from the client to the answer
 
 **For:** the author, as a blueprint for the report's main pipeline figure (D2 in
-`docs/0-Thesis-Report/plan/figures.md`) and for the supervisor. **Describes:** the code at commit `29b24a6`
-(30 Oct 2026). **About the numbers:** every time in this doc comes from demo or functional runs. **None is
-citable**; Phase 7 measures them.
+`docs/0-Thesis-Report/plan/figures.md`) and for the supervisor. **Describes:** the code at commit `4c1affe`
+(14 Nov 2026), `decisions.md` up to ADR-031. **About the numbers:** every time in this doc comes from demo or
+functional runs. **None is citable**; Phase 7 measures them.
 
 **The message of the figure, in one sentence:** *a request stops at the cheapest tier that can answer it
 safely; only a miss reaches the model, and only through the permit.*
@@ -14,7 +14,10 @@ safely; only a miss reaches the model, and only through the permit.*
 
 ```mermaid
 flowchart TD
-    A["① POST /ask<br/>{question, product_id?}<br/>one record is opened"] --> T1{"② Tier 1<br/>key = sha256(normalize(q) + product_id)"}
+    Q["POST /ask<br/>{question, product_id}"] -- "body over 8 KiB" --> R413(["413, no record"])
+    Q -- "question empty, or product_id blank" --> R400(["400, no record"])
+    Q --> A["① one record is opened"]
+    A --> T1{"② Tier 1<br/>key = sha256(normalize(q) + product_id)"}
     T1 -- "hit, not tombstoned" --> H1(["TIER1_HIT<br/>under 1 ms"])
     T1 -- "miss, or tombstoned" --> P["③ in parallel<br/>embed the question ∥ Retrieve top 5 (scoped by product_id)"]
     P -- "either failed,<br/>or 0 chunks" --> CO
@@ -33,6 +36,7 @@ flowchart TD
     AD -- "permit" --> G["⑧ Answer (gRPC)<br/>Python grounds on the 5 chunk IDs → Qwen 3.5 2B"]
     G -- "client left" --> AB
     G -- "error" --> GF(["GENERATION_FAILED<br/>502"])
+    G -- "NO_ANSWER" --> NA(["MISS, the fixed fallback sentence<br/>nothing is cached"])
     G -- "answer" --> W["⑨ write-back<br/>epoch guard · both tiers, one entry_id · register · trim"]
     W --> M(["MISS<br/>about 3 s"])
 
@@ -42,15 +46,25 @@ flowchart TD
     classDef bad fill:#fadcd0,stroke:#D55E00,color:#5a1f00
     class T1,H1 t1
     class P,NS,K,J,H2 t2
-    class CO,AD,G,W,M,FW miss
-    class S,AB,GF bad
+    class CO,AD,G,W,M,FW,NA miss
+    class S,AB,GF,R413,R400 bad
 ```
 
 ## 2. Step by step
 
-**① The request.** `POST /ask` with a `question` and an optional `product_id`. The gateway computes the **Tier-1
-key once** and reuses it for the Tier-1 lookup, the coalescing key and Tier 2's `t1_key`. It opens **one evaluation
-record**, and one deferred call writes it on every exit, so each request leaves exactly one record.
+**① The request.** `POST /ask` with a `question` and a `product_id`. Two checks run first, before anything else:
+- **The body may be at most 8,192 bytes** (item 5.5, `interfaces.md` §A v0.36). That is about 34 times the longest
+  body the frozen workload sends (242 bytes). A larger body gets `413`. The gateway reads the body through a size
+  limit, so one huge request cannot take the gateway's memory. It is the only input guard built: there is no
+  per-client rate limit and no authentication (out of scope, item 8.2).
+- **The `product_id` is required** (ADR-025). An absent, empty or blank one gets `400`, and so does an empty
+  question. Retrieval and both namespaces depend on the product, and a request without one would take a weaker
+  path with no error. Whether the id names a real product is not checked: that would put the corpus on this path.
+
+Both refusals happen **before any record exists**, so they are not outcomes of the evaluation log. Then the gateway
+computes the **Tier-1 key once** and reuses it for the Tier-1 lookup, the coalescing key and Tier 2's `t1_key`. It
+opens **one evaluation record**, and one deferred call writes it on every exit, so each request that passes the two
+checks leaves exactly one record.
 
 **② Tier 1, exact match.** The question is normalised (lower case, white space collapsed, punctuation and symbols
 dropped) and hashed **together with the `product_id`** (ADR-018). One Redis lookup. A hit is served **unless its
@@ -68,13 +82,15 @@ If either fails, or retrieval returns no chunk, the request goes **straight to t
 costs hit rate, never availability.
 
 **④ Lane and namespace.** Pure Go, no I/O. The share of policy chunks among the five gives the **lane** (SPEC,
-POLICY, or MIXED when that arm is on). The lane and the ranked chunk IDs give the **namespace**: the product, the
-rank-1 policy document, or the pair. It is **read from what retrieval returned, never predicted from the question**.
+POLICY, or MIXED when that arm is on). The lane, the chunk IDs and the `product_id` give the **namespace**: the
+product; or the policy document most retrieved policy chunks belong to (a vote, ADR-028) joined with the product
+(ADR-024); or the pair. It is **read from what retrieval returned, never predicted from the question**.
 `Tier 2.md` §6 explains why.
 
 **⑤ Tier 2 search.** One vector search, **inside the namespace only**, for the single nearest cached question. No
 candidate, a tombstoned candidate, or a search error (which makes the run inadmissible, rule 12) all lead to the miss
-path.
+path. (With the scope arm on, which it is not by default, a POLICY request that did not hit searches a second,
+shared namespace; `Tier 2.md`, "Not served: the scope arm".)
 
 **⑥ Judge.** One reason per candidate, in a fixed order: **NAMESPACE** (an alarm, should never happen) →
 **SIMILARITY** (below τ) → the **support gate** (does the fresh evidence still support the cached answer?) →
@@ -90,9 +106,13 @@ client leaves while queued: **ABANDONED**, which is not a shed.
 
 **⑧ Generate.** The leader calls `Answer` and sends the 5 chunk IDs it already has, so Python does **not** retrieve
 again. Python reads the epoch, fetches the 5 texts, builds the prompt and calls Qwen 3.5 2B
-([`LLM.md`](LLM.md)). The permit is held for the whole call and the write-back.
+([`LLM.md`](LLM.md)). If the model writes `NO_ANSWER` (the facts do not answer the question), Python replaces it
+with one fixed sentence and sets `no_answer` (ADR-029). The permit is held for the whole call and the write-back.
+If the client leaves, the gRPC call is cancelled and `rag.server` stops the Ollama request (F-L, closed on
+10 Nov 2026); Ollama may still finish reading the prompt, about 2 s, before the slot is free.
 
-**⑨ Write-back.** If the epoch moved during generation, the answer is **served but not cached**. Otherwise it is
+**⑨ Write-back.** If the answer is the fallback sentence, it is **served and never cached**, and nothing else in
+this step runs. If the epoch moved during generation, the answer is **served but not cached**. Otherwise it is
 written to **both tiers under one new `entry_id`**, its sources are registered in the dependency map, and the cache
 is trimmed to its capacity. Any failure here still serves the answer. [`write-back.md`](write-back.md) has the
 detail. Outcome: **MISS**.
@@ -107,6 +127,9 @@ detail. Outcome: **MISS**.
 | `SHED` | ⑦ (a follower of a shed leader too) | 503 | graceful degradation, never goodput |
 | `ABANDONED` | ⑦ or ⑧ | none | a failed request, never excluded |
 | `GENERATION_FAILED` | ⑧ | 502 | an error |
+
+The fallback sentence is a `MISS` with `no_answer: true`; the judge judges it like any answer. The `413` and `400`
+refusals of ① are **not** outcomes: they leave no record.
 
 ## 4. The same request as a sequence diagram (optional second figure)
 
@@ -124,6 +147,7 @@ sequenceDiagram
     participant L as Qwen 3.5 2B
 
     C->>G: POST /ask {question, product_id}
+    Note over G: over 8 KiB → 413 · empty question or blank product_id → 400 (no record)
     G->>R: Tier 1 lookup (t1 key)
     alt Tier 1 hit and no tombstone
         R-->>G: cached answer
@@ -151,8 +175,8 @@ sequenceDiagram
                 G->>P: Answer (the 5 chunk IDs)
                 P->>L: generate (think: false, num_ctx 8192)
                 L-->>P: text
-                P-->>G: answer, source chunk IDs, epoch
-                G->>R: write-back: Tier 1 + Tier 2, one entry_id
+                P-->>G: answer (or the fallback, no_answer), source chunk IDs, epoch
+                G->>R: write-back: Tier 1 + Tier 2, one entry_id (not for a fallback)
                 G-->>C: 200 MISS
             end
         end
@@ -176,16 +200,20 @@ The ratio is the whole point: a Tier-2 hit is about **60 times** cheaper than a 
 
 | What fails | What happens | Why |
 | :--- | :--- | :--- |
+| body over 8 KiB | 413, no record | one request must not take the gateway's memory |
+| empty question, or blank `product_id` | 400, no record | every request names its product (ADR-025) |
 | Tier-1 Redis read | 500 | the cache store is down |
 | embedding or retrieval | miss path | Tier 2 costs hit rate, never availability |
 | retrieval returns 0 chunks | miss path, no cause | no evidence, no hit |
 | Tier-2 search error | miss path, `tier2_search_failed` | the run is inadmissible (rule 12) |
 | a tombstoned entry | refused, named in `invalidated_entry_id` | it was invalidated by an edit |
 | no permit, queue full | 503 | overload is shed and counted |
-| client leaves | ABANDONED | a censored latency, never excluded |
+| client leaves | ABANDONED; `rag.server` stops the Ollama request | a censored latency, never excluded |
 | `Answer` fails | 502 | |
 | write-back fails | still 200 MISS | the generation already happened |
 | epoch moved during generation | still 200 MISS, not cached | a stale answer must not enter the cache |
+| the model finds no answer | 200 MISS, the fixed sentence, not cached | a cached "no detail" would block later answers (ADR-029) |
+| the gateway is stopped (Ctrl-C) | requests in flight get up to 60 s to finish; a second Ctrl-C forces the exit | no record is lost; the last log line says whether the run ended cleanly ([`cmd-gateway.md`](../Codebase/gateway/cmd-gateway.md)) |
 
 ## 7. Drawing notes
 

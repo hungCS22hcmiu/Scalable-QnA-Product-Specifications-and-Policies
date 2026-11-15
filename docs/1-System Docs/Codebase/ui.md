@@ -1,7 +1,8 @@
 # `ui/` — the demo page
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `ui/src/main.jsx` (20 lines), `api.js` (42), `Counters.jsx`
-(67), `pages/ProductList.jsx` (56), `pages/ProductChat.jsx` (177), `styles.css`. React 19, React Router 7, built with
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `ui/src/main.jsx` (20 lines), `api.js` (42), `Counters.jsx`
+(67), `pages/ProductList.jsx` (56), `pages/ProductChat.jsx` (176; the `BYPASS` badge was removed, since the gateway
+never sends it), `styles.css`. React 19, React Router 7, built with
 Vite 6.
 
 ## 1. Purpose
@@ -56,4 +57,4 @@ None. It is a demo.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

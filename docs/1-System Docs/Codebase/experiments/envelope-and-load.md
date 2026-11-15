@@ -1,6 +1,6 @@
 # `experiments/` — the envelope check and the load tools
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `scripts/env_check.py` (578 lines),
+**Describes:** commit `4c1affe` (14 Nov 2026; the code is unchanged since 30 Oct). **Files:** `scripts/env_check.py` (578 lines),
 `scripts/loadgen_footprint.py` (1,087), `scripts/load_burst.py` (185), `scripts/verify_admission.sh` (104),
 `k6/ask.js` (186), `k6/mu_hit.js` (291). The decisions are ADR-001 (co-hosted load), ADR-003 (one slot) and ADR-017
 (no prompt cache).
@@ -47,7 +47,10 @@ Run by `make load-smoke` (a shakedown, not a measurement) and, later, by the Pha
 2. **Goodput excludes sheds.**
 3. **Query choice is Zipf with a swept skew**, never uniform (the cache would look useless) and never a fixed cycle
    (it would look perfect). Redundancy is the independent variable.
-It sends each record's `product_id`, and draws from **one split file**.
+It sends each record's `product_id`, and draws from **one split file**. **Since ADR-025 a record with no `product_id`
+gets `400`:** `ask.js` leaves the field out for the 16 validation records that have none (and its smoke fallback has
+none either), so those requests fail until it skips them, as `replay.py` does. ADR-025 lists it among the callers not
+yet fixed. The judged runs use `replay.py`, not k6 ([`runs-and-judge.md`](runs-and-judge.md)).
 
 ### `k6/mu_hit.js` — the μ_hit probe (item 7.2), `make mu-hit`
 
@@ -88,7 +91,8 @@ checks have no unit tests.
 - **k6 counting a 503 as an error**, or counting sheds in goodput.
 - **Reading a co-hosted μ_hit as a ceiling**: it is a lower bound.
 - **Running at yellow pressure**: the result is invalid. `make measure` refuses it.
+- **The 400s of the records with no `product_id`** (above) would read as errors in a k6 run; skip those records first.
 
 ## 7. Commit
 
-`29b24a6`; `verify_admission.sh` changed after it, on 30 Oct 2026 (uncommitted: `v1` products and the `local` fix).
+`4c1affe`; `verify_admission.sh`'s `v1` products and `local` fix of 30 Oct are committed.

@@ -1,7 +1,8 @@
 # The corpus pipeline — from raw Amazon-PQA files to the frozen `v1`
 
 **For:** the author, as a blueprint for the top half of D9 (Ch. 4) and for the supervisor. **Describes:** the frozen
-`v1` corpus (23 Oct 2026, ADR-015) and the scripts at commit `29b24a6`. **About the numbers:** all counts are facts
+`v1` corpus (23 Oct 2026, ADR-015) and the scripts at commit `4c1affe` (14 Nov 2026), which have not changed
+since the freeze. Only the gate's G1 and G2 were re-measured, on today's retrieval (§⑥). **About the numbers:** all counts are facts
 about the frozen data, taken from `docs/data-card.md` §1, §2 and §7. They describe the corpus, not a result.
 
 **The message, in one sentence:** *products are selected from Amazon-PQA by one rule fixed in advance, policies are
@@ -29,7 +30,7 @@ flowchart TD
     CP --> A
     A --> I["⑤ make ingest → 539 chunks<br/>491 product + 48 policy"]
     I --> G{"⑥ corpus gate G1–G5<br/>(with the workload, Workload.md)"}
-    G -- "G2–G5 pass<br/>G1 FAILED: 21 pairs, floor 50<br/>recorded, not hidden (ADR-014)" --> F["⑦ corpus-freeze<br/>data/v1-freeze.json<br/>snapshot a5708fefa62c… (167 files)"]
+    G -- "G2–G5 pass<br/>G1 FAILED: 21 pairs, floor 50<br/>(26 on today's retrieval)<br/>recorded, not hidden (ADR-014)" --> F["⑦ corpus-freeze<br/>data/v1-freeze.json<br/>snapshot a5708fefa62c… (167 files)"]
 
     classDef ok fill:#ffffff,stroke:#333333,color:#111111
     classDef warn fill:#fadcd0,stroke:#D55E00,color:#5a1f00
@@ -57,8 +58,8 @@ parsed records, on a missing or unknown field, or on counts that differ from num
 - **Questions:** price, stock and carrier questions are dropped; return and warranty questions are tagged `policy`
   (our documents answer them); the rest are `spec`, and a spec question is **answerable** (rule **R2**) when at least
   half of its content words appear in the product's own record, after removing words common to the leaf's titles.
-  Most real questions are **not** answerable from their product's record (about 20–23 %), which is why the filter
-  exists.
+  Most real questions are **not** answerable from their product's record: only about 20–23 % are (published
+  figures for product question sets), which is why the filter exists.
 - **Products** pass a funnel: a title, at least 3 bullets, no warranty term in their own text, records that agree,
   5–50 kept questions, at least 5 answerable spec questions, and at least one near-duplicate question pair.
 - **The draw:** inside each leaf, eligible products are ranked by `sha256("v1-item-3.2:" + asin)` and the first ones
@@ -95,8 +96,8 @@ policies (4 each).
 
 | | Criterion | Result |
 | :-- | :--- | :--- |
-| **G1** | at least about 50 pairs with high similarity (cosine ≥ 0.85) and low evidence overlap (Jaccard ≤ 0.2), inside a split | **FAILED: 21** (validation 13, test 8) |
-| **G2** | at least one `B-within` trap (same product, different evidence) | pass |
+| **G1** | at least about 50 pairs with high similarity (cosine ≥ 0.85) and low evidence overlap (Jaccard ≤ 0.2), inside a split | **FAILED: 21** (validation 13, test 8) at the freeze; **26** (validation 17, test 9) re-measured on 31 Oct 2026 on today's retrieval (ADR-020, ADR-021), still failed |
+| **G2** | at least one `B-within` trap (same product, different evidence) | pass (re-measured: B-within 7 and 4, B-cross 10 and 5, validation and test) |
 | **G3** | zero Tier-1 collisions in the workload | pass |
 | **G4** | every `doc_id` starts with `product-` or `policy-` | pass |
 | **G5** | no policy document names a condition it does not declare | pass |

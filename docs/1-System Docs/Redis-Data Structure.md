@@ -11,6 +11,14 @@ how to empty the cache for a measured run (§11, run rule 11, ADR-010).*
 - *The MIXED arm is pinned (ADR-016, §5.3), and containment is only logged (ADR-019, §9, §10).*
 - *The purge uses `SREM` (`interfaces.md` v0.21, §8).*
 - *Measured runs use `make cache-reset`, and `demo-reset` has a guard (§11).*
+*Updated 2026-11-14, against the code at `4c1affe` (`decisions.md` up to ADR-031):*
+- *Every request carries a `product_id` (ADR-025), so the "no product" cases are gone (§4.1, §5.3).*
+- *A POLICY namespace is the vote's policy document plus the product, `{policy_doc}@{product_id}` (ADR-024,
+  ADR-028, §5.3).*
+- *Retrieval may run up to three extra filtered searches (ADR-020, ADR-021, §3.4).*
+- *Tier-2 entries carry a `scope` field, and `docmeta:*` hashes exist for the scope arm, which is off (ADR-030,
+  ADR-031; §1, §5.2).*
+- *An answer the model could not give (NO_ANSWER) is served and never written (ADR-029, §7).*
 
 ---
 
@@ -22,7 +30,7 @@ fills again on the next misses. No data is lost. But Redis down is still an **ou
 needs Redis, so every request fails until it is back.
 
 Everything lives on **one** `redis-stack-server` (`localhost:6379`, database 0). The keys form three
-areas. Each area has its own key prefix.
+areas, plus a small fourth one for the scope arm. Each area has its own key prefix.
 
 ```
                      ONE redis-stack-server  (localhost:6379, DB 0)
@@ -49,13 +57,19 @@ areas. Each area has its own key prefix.
 │  └──────────────────────────────────────────┘                                │
 └──────────────────────────────────────────────────────────────────────────────┘
 
+AREA 4 — DOCUMENT METADATA   written by Python (make docmeta, since 13 Nov 2026), read by the gateway at start,
+                             only when the scope arm is on
+            docmeta:{doc_id}   HASH   one/document: category; for products also title_vec, bound_words
+            Used only by the scope arm (ADR-030), which is off (ADR-031). make cache-reset leaves it alone.
+
 NOT in Redis:  the source JSON files ......... data/dev-v0/*.json, data/v1/*.json
                the dataset epoch ............. outside Redis on purpose (ADR-008)
                the evaluation log + answers .. experiments/results/{run_id}/raw/ (ADR-005)
 ```
 
 **What the live server holds (checked 2026-10-30):**
-- **539 keys, all `corpus::*`:** the `v1` corpus, 491 product chunks and 48 policy chunks.
+- **539 keys, all `corpus::*`:** the `v1` corpus, 491 product chunks and 48 policy chunks. Since
+  13 Nov 2026 also **164 `docmeta:*` keys**, one per document (checked 14 Nov).
 - **Two indexes:** `idx:corpus`, and `idx:cache`. The gateway creates `idx:cache` when it starts
   (`EnsureCacheIndex`, `gateway/cmd/gateway/main.go`), and the index stays after the gateway stops.
 - **No cache keys** between runs.
@@ -244,10 +258,15 @@ colon.
 The corpus is read in two ways.
 
 1. **Search (`Retrieve`).** The question becomes a vector (`search_query: ` prefix), then a KNN search
-   on `idx:corpus` returns the **top 5** chunks (`TOP_K = 5`). If the request has a `product_id`, the
-   chunks of *other* products are dropped **after** ranking, and if this product's own chunk is
-   missing, one extra search filtered to `doc_id = product_id` adds it at the top
-   (`retrieve.py:_drop_other_products`, `_ensure_own_chunk`).
+   on `idx:corpus` returns the **top 5** chunks (`TOP_K = 5`). Every request has a `product_id`
+   (ADR-025), and retrieval then changes the five **after** ranking: other products' chunks are dropped,
+   this product's own chunk is added if missing, other products' places are refilled with this product's
+   chunks when no policy chunk ranked (ADR-021), and a policy chunk of another category is swapped for
+   one of this product's category (ADR-020). A change that needs a chunk runs one more KNN search,
+   filtered by `doc_id` or by category, and each such search embeds the question again. In practice a
+   request costs one to three searches: the refill runs only when no policy chunk ranked, and then the
+   own chunk is already there. The steps are in
+   [`Pipelines/RAG.md`](Pipelines/RAG.md).
 2. **Fetch by ID (`Answer`, on a miss).** The gateway already has the 5 chunk IDs from step 1, so
    Python does not search again. It reads each chunk with
    `HMGET corpus::{chunk_id} text doc_id ordinal` (`retrieve.fetch_by_ids`). A missing chunk is
@@ -292,8 +311,8 @@ question  "Does the EarBuds Pop 3 have ANC?"          product_id  "product-headp
   question collides (G3), so no measured number is affected. A real deployment would need a normaliser
   that keeps these signs next to digits (`Tier 2.md` §12a, row 2).
 - **`product_id` is part of the key** (ADR-018, `interfaces.md` v0.23). The same question about two
-  products gives two keys. A request with no `product_id` uses `""`, which is its own group: it never
-  matches a product's key.
+  products gives two keys. Every request must carry one (ADR-025: otherwise `400`, before any lookup),
+  so the empty group that the code still allows never occurs through `/ask`.
 - **The `\x00` byte** separates the two parts. Without it, `"ab" + "c"` and `"a" + "bc"` would hash the
   same.
 
@@ -344,6 +363,7 @@ purge find both tiers.
 | `lane` | `SPEC` / `POLICY` / `MIXED` | TAG | The kind of question (§5.3). |
 | `source_overlap` | float | — | Written as `0` and never updated (see §9). The real overlap is a logged counterfactual, in the evaluation log (ADR-019). |
 | `hit_count` | integer | — | Starts at 0, +1 on every Tier-2 hit (`HINCRBY`). Feeds the demo's "generations avoided" counter. |
+| `scope` | `product` / `shared` | — (stored, not indexed) | Where the entry may be served (ADR-030). Always `product` while the scope arm is off; an entry without the field reads as `product`. |
 | `created_at` | RFC 3339 | — | Write time, UTC. |
 
 **Why `t1_key` matters.** The Tier-1 key is a hash of the question, so it **cannot be computed** from an
@@ -373,9 +393,10 @@ band [0.20, 0.60). No other band is allowed: the gateway stops at start. Every r
 
 | Lane | Namespace | Example |
 | :--- | :--- | :--- |
-| SPEC | the request's `product_id`; if none, the `doc_id` of the first product chunk | `product-headphones-03` |
-| POLICY | the `doc_id` of the **rank-1** policy chunk | `policy-returns-electronics` |
-| MIXED | `{product}\|{policy}`, both needed | `product-headphones-03\|policy-warranty` |
+| SPEC | the request's `product_id` | `product-electronics-b07zj7qg33` |
+| POLICY | the policy document with the **most** retrieved chunks (a vote; a tie goes to the better rank, ADR-028), then `@` and the `product_id` (ADR-024) | `policy-return-electronics@product-electronics-b07zj7qg33` |
+| MIXED | `{product}\|{policy}`, the policy half by the same vote; both needed | `product-electronics-b07zj7qg33\|policy-warranty-electronics` |
+| *shared* (scope arm only, off) | the policy document alone | `policy-return-electronics` |
 
 An **empty** namespace never matches anything. It is not a wildcard.
 
@@ -405,12 +426,13 @@ FT.SEARCH idx:cache
 ```
 
 - **k = 1.** Only the single nearest entry in that namespace is judged.
-- **`-` and `|` are escaped** with `\`. Unescaped, `product-headphones-03` is read as a negation and
-  matches nothing, with no error.
+- **Every character that is not a letter, a digit or `_` is escaped** with `\` (`escapeTag`), so `-`,
+  `|` and `@` all are. Unescaped, `product-headphones-03` is read as a negation and matches nothing,
+  with no error.
 - **`embedding` is not returned.** It would add ~3 KB to every lookup for nothing.
 - The result's `dist` is cosine **distance**. Go computes **similarity = 1 − dist** and hands the
   candidate to `reuse/`, which decides.
-- `namespace` and `lane` are **TAG**, not TEXT. TEXT would split `policy-returns-electronics` into
+- `namespace` and `lane` are **TAG**, not TEXT. TEXT would split `policy-return-electronics` into
   words, and two different namespaces could match each other.
 
 **Three things about this server that the tests and the gateway rely on** (search 2.10.20; bugfix
@@ -462,6 +484,7 @@ Both tiers are written by **one** miss, with the **same** `entry_id` and the **s
 │ namespace         product-headphones-03        [TAG] │
 │ lane              SPEC                         [TAG] │
 │ source_overlap    0                                  │
+│ scope             product                            │
 │ hit_count         0                                  │
 │ created_at        2026-10-15T09:12:44Z               │
 └──────────────────────────────────────────────────────┘
@@ -547,7 +570,8 @@ Every `/ask` request goes down this path. Each arrow is labelled with the Redis 
 
 ```
 POST /ask { question, product_id }
-  │
+  │   body over 8 KiB ──► 413;  empty question or blank product_id ──► 400
+  │   (both before any Redis command and before any record)
   ▼
 ① TIER 1 ─── HGETALL t1:{sha256(normalize(q) \x00 product_id)}
   │      found ──► TIER1_HIT: return the stored answer
@@ -556,7 +580,8 @@ POST /ask { question, product_id }
   ▼
 ② IN PARALLEL
      embed the question       Ollama, "search_query: …"            no Redis
-     Retrieve (Python)        FT.SEARCH idx:corpus  KNN 5   ─► 5 chunk IDs + texts
+     Retrieve (Python)        FT.SEARCH idx:corpus  KNN 5   ─► up to 5 chunk IDs + texts
+                              (+ up to 2 filtered KNN searches: this product's chunks, its category's policy; §3.4)
   │
   ▼
 ③ lane + namespace from the 5 chunk IDs                            no Redis, pure Go
@@ -574,17 +599,19 @@ POST /ask { question, product_id }
            identical questions share one generation (coalescing)
      Python Answer:  HMGET corpus::{chunk_id} text doc_id ordinal  × 5
                      (reads by ID, no second search)
-     the LLM writes the answer
+     the LLM writes the answer; if it writes NO_ANSWER, Python returns one fixed sentence
+     with no_answer = true, and the gateway serves it and STOPS: nothing below runs (ADR-029)
   │
   ▼
-⑥ WRITE-BACK  (new entry_id)
+⑥ WRITE-BACK  (new entry_id)  — only if the dataset epoch did not move during generation (§8)
      HSET t1:{key}        answer, source_chunk_ids, model_used, created_at, entry_id
      SADD lru:t1keys:{entry_id} t1:{key}      (one MULTI with the HSET above)
      HSET t2:{entry_id}   embedding, query_text, answer, source_chunk_ids, t1_key,
                           dataset_epoch, source_overlap, hit_count, created_at,
-                          namespace, lane
+                          namespace, lane, scope
      ZADD lru:entries     (if capacity set)
      trim                 ZCARD → ZRANGE → one Lua script per victim (§6)
+     register             dep:{chunk_id} and entry:{entry_id}, by the one writer (§8)
   │
   ▼
 MISS: return the new answer
@@ -692,8 +719,8 @@ that lands between the write-back and the registration is caught too (item 4.2).
    `t1:{sha256(normalized_query "\x00" product_id)}`. It was built on 2026-09-09 without a decision.
    ADR-018 keeps it and records why: on `v1` no normalised question is shared across products, so it
    changes no hit.
-2. **`namespace` and `lane` are not in §D.** The code stores them on `t2:` and indexes them in
-   `idx:cache` (`cache/tier2.go`).
+2. **Resolved in `interfaces.md` v0.32 and v0.37.** §D now lists `namespace` and `lane` (both indexed)
+   and `scope` (stored, not indexed).
 3. **`source_overlap` is always 0.** §D calls it "last overlap score computed for this entry". The
    write-back never sets it and nothing updates it. The real overlap is in the evaluation log, as a
    counterfactual: no decision reads it (ADR-019).
@@ -722,7 +749,10 @@ that lands between the write-back and the registration is caught too (item 4.2).
 | **`t1_key`** | The Tier-1 key stored inside the Tier-2 record, so Tier 1 can be found from an `entry_id`. |
 | **provenance / `source_chunk_ids`** | The chunks an answer was generated from. The core of the reuse rule and of invalidation. |
 | **lane** | SPEC, POLICY or MIXED: the kind of question, from the policy fraction of its retrieved chunks. |
-| **namespace** | The cache group a question is searched in: a product, a policy, or a pair. |
+| **namespace** | The cache group a question is searched in: a product (SPEC), a policy document plus the product, `{policy}@{product}` (POLICY), or the pair `{product}\|{policy}` (MIXED). |
+| **vote** | How the POLICY namespace picks its policy document: the one with the most retrieved chunks (ADR-028). |
+| **fallback answer** | The fixed sentence served when the model writes `NO_ANSWER`. Never cached (ADR-029). |
+| **scope arm** | A built, switched-off option that shares a policy answer across the products of a category (ADR-030, ADR-031). |
 | **`dataset_epoch`** | The corpus version an answer was made under. Used to reject stale write-backs. The epoch file's value (≥ 1) since item 4.2. |
 | **write-back** | Writing a new answer into both tiers after a miss. |
 | **promotion** | After a Tier-2 hit, also writing a Tier-1 record for the exact words of that question. |
@@ -757,7 +787,7 @@ names instead.
 
 | Purpose | Command | What it deletes |
 | :--- | :--- | :--- |
-| A measured run | `make cache-reset` (item 4.4) | `t1:`, `t2:`, `lru:`, `dep:` and `entry:` keys, found with `SCAN` and deleted with `UNLINK`. Never `corpus:`, never `FLUSHDB`. It refuses while a gateway is running. |
+| A measured run | `make cache-reset` (item 4.4) | `t1:`, `t2:`, `lru:`, `dep:` and `entry:` keys, found with `SCAN` and deleted with `UNLINK`. Never `corpus:` or `docmeta:`, never `FLUSHDB`. It refuses while a gateway is running. |
 | A demo | `make demo-reset` | Everything (`FLUSHALL`). Then it restores `data/dev-v0/` from git and re-ingests `dev-v0`. **It refuses while Redis holds any corpus chunk that is not `dev-v0`** (a guard added on 2026-10-29), so with `v1` loaded it changes nothing. The demo moves to `v1` in Phase 8. |
 
 A measured run must **start with an empty cache**. Entries left by an earlier process (for example, one

@@ -1,8 +1,8 @@
 # The LLM pipeline — one model, one slot, one fixed envelope
 
 **For:** the author, as a blueprint for a generation figure and an envelope figure, and for the supervisor.
-**Describes:** the code at commit `29b24a6` (30 Oct 2026). The decisions are ADR-003 (one slot) and ADR-017 (no
-prompt cache). **About the numbers:** speeds and memory are from functional runs on `v1` at pressure 1–2. **None is
+**Describes:** the code at commit `4c1affe` (14 Nov 2026). The decisions are ADR-003 (one slot), ADR-017 (no
+prompt cache) and ADR-029 (the prompt and the never-cached fallback, 13 Nov 2026). **About the numbers:** speeds and memory are from functional runs on `v1` at pressure 1–2. **None is
 citable**; μ_gen is re-measured in Phase 7.
 
 **The message, in one sentence:** *every miss waits for the same single generation stream, on a model whose memory is
@@ -18,16 +18,16 @@ flowchart LR
     subgraph P["rag.server (Python)"]
         direction TB
         E1["read the epoch"] --> F1["fetch the 5 chunk texts"]
-        F1 --> PR["build the prompt<br/>(template, §2)"]
+        F1 --> PR["build the prompt<br/>(system text + template, §2)"]
     end
-    subgraph O["Ollama 0.33.2 (native on macOS, Metal GPU)"]
+    subgraph O["Ollama 0.33.2 (native on the host, with the GPU)"]
         direction TB
         SV["ollama server"] --> RN["llama-server runner<br/>Qwen 3.5 2B q4_K_M<br/>-np 1 (one slot) · -c 8192<br/>prompt cache OFF · checkpoints OFF"]
     end
     G -- "gRPC Answer<br/>(5 chunk IDs)" --> E1
-    PR -- "HTTP POST /api/generate<br/>stream: false · think: false · num_ctx: 8192" --> SV
+    PR -- "HTTP POST /api/generate<br/>system · stream: false · think: false · num_ctx: 8192" --> SV
     RN -- "response text" --> PR
-    PR -- "one terminal chunk:<br/>text · source_chunk_ids · model · epoch" --> G
+    PR -- "one terminal chunk:<br/>text (or the fallback) · source_chunk_ids · model · epoch · no_answer" --> G
 
     classDef miss fill:#fdeccc,stroke:#E69F00,color:#5a3d00
     class G,E1,F1,PR,SV,RN miss
@@ -37,18 +37,43 @@ flowchart LR
 1. The gateway already holds the **one permit** ([`whole Request.md`](whole%20Request.md) ⑦). It calls `Answer` with
    the 5 chunk IDs it retrieved.
 2. `rag.server` reads the **epoch first**, fetches the 5 chunk texts by ID, and builds the prompt.
-3. It posts to Ollama's `/api/generate` with the frozen settings: model `qwen3.5:2b-q4_K_M`, **`think: false`**,
-   **`num_ctx: 8192`**, `stream: false`, 120 s timeout. No call can override them.
+3. It posts to Ollama's `/api/generate` with the frozen settings: model `qwen3.5:2b-q4_K_M`, the **system text**,
+   **`think: false`**, **`num_ctx: 8192`**, `stream: false`, 120 s timeout. No call can override them. Each call opens
+   its own connection, so closing it stops the generation: if the gateway cancels `Answer` (the client left),
+   `rag.server` closes the request and sends nothing (F-L, closed 10 Nov 2026). Ollama still frees the slot only
+   after it has read the whole prompt, up to about 2 s.
 4. Ollama hands the prompt to its **runner**, a `llama-server` process started with **one slot** (`-np 1`). A second
    request waits until the first one is finished.
-5. The text comes back as **one** gRPC message, with the source chunk IDs and the epoch, which the write-back uses.
+5. If the text holds `NO_ANSWER`, it is replaced by the fixed fallback sentence and `no_answer` is set (§2).
+6. The text comes back as **one** gRPC message, with the source chunk IDs, the epoch and `no_answer`, which the
+   write-back uses.
 
-## 2. The prompt
+## 2. The prompt (ADR-029, since 13 Nov 2026)
+
+The prompt has two parts. The **system text** (`generate._SYSTEM_PROMPT`) sets the rules:
 
 ```
-Answer the question using ONLY the context below. If the answer is not contained in the context, say you don't know.
+You answer shoppers' questions about one product and the store's policies.
+Use only the facts given with the question.
 
-Context:
+Rules:
+- Answer in one or two short sentences.
+- Start with the answer itself.
+- Never mention the facts, the context, a document, or where the information comes from.
+- Do not greet the shopper. Do not repeat the product's name.
+- Use the exact numbers and terms from the facts.
+- If the facts do not answer the question, reply with exactly: NO_ANSWER
+
+Example
+Facts: Unopened items can be returned within 30 days of delivery for a full refund.
+Question: I never opened the box. Can I still send it back?
+Answer: Yes. Unopened items can be returned within 30 days of delivery for a full refund.
+```
+
+The **user template** holds the chunks, in rank order, and the question:
+
+```
+Facts:
 <chunk 1 text>
 
 <chunk 2 text>
@@ -58,8 +83,27 @@ Question: <question>
 Answer:
 ```
 
-The chunks keep their **rank order**. There is no system prompt, no example, and no chat history: each answer depends
-only on the question and its five chunks, which is what makes a cached answer reusable at all.
+There is no chat history: each answer depends only on the question and its chunks, which is what makes a cached
+answer reusable at all.
+
+**Why this prompt.**
+- **Short answers that use the facts' own words.** The old prompt's answers often said "based on the context" or
+  "according to the provided text". Those words tell a shopper nothing, and they lower the support gate's score on
+  a right answer. On 120 seeded questions, such phrases fell from 88 answers to 23 (`make prompt-probe`, `citable:
+  no`, Entry 8).
+- **No product name.** An answer that repeats the product's name cannot be reused for another product; this mattered
+  for the scope arm (ADR-030), which is off.
+- **A sentinel instead of a free refusal.** "I don't know" in the model's own words cannot be told apart from an
+  answer. `NO_ANSWER` can. `finalize()` replaces any text that matches `\bno[ _]?answer\b`, in any case, with one
+  fixed sentence: *"Sorry, I don't have that detail for this product. Please check the product page or contact our
+  support team."* It fails closed: an answer that only mentions the words is replaced too. The gateway serves the
+  sentence and never caches it ([`write-back.md`](write-back.md) ⓪). On answerable questions the new prompt said
+  `NO_ANSWER` 6 times in 100, against the old prompt's "don't know" 10 times in 100 (probe, `citable: no`).
+
+**Pinned.** `generate.prompt_sha256()` is the sha256 of the system text, a zero byte and the template
+(`7a6acf97…`). A test pins it, and every run manifest records it. **The old one-part prompt lives on only in the
+reference writer** (`experiments/judge/reference-prompt-v1.txt`, ADR-023), so the judge's references did not change
+when the served prompt did ([`Judge and noise floor.md`](Judge%20and%20noise%20floor.md)).
 
 ## 3. Why one slot, and what it means
 
@@ -74,9 +118,9 @@ only on the question and its five chunks, which is what makes a cached answer re
 
 ```mermaid
 flowchart TB
-    subgraph M["MacBook M1 · 16 GB unified memory"]
+    subgraph M["the fixed hardware envelope (one host)"]
         direction TB
-        OA["other apps on this machine<br/>(ceiling ≈ 9–10 GB used)"]
+        OA["other apps on this machine<br/>(their share is checked before every run)"]
         subgraph S["the system under test"]
             direction LR
             L["LLM runner<br/>footprint 3.03–3.07 GB at load<br/>(also loads a vision encoder, 855 MB, never used)"]
@@ -99,8 +143,8 @@ flowchart TB
   distinct prompts the footprint rose 1 MB.
 - **The context checkpoints are off too.** Left on, they gave a repeated prompt free prefill (0.05 s instead of 1.29 s),
   which would hand the no-cache baseline a hidden second cache under Zipf.
-- **A run counts only in green pressure.** The machine also runs other projects, so the real ceiling is about 9–10 GB
-  used before any Ollama test.
+- **A run counts only in green pressure.** The machine also runs other projects, so the memory left for the system
+  is less than the envelope's total. The pressure level is checked before every model load, every time.
 
 ## 5. Before any run: the checklist (a small figure, optional)
 
@@ -140,14 +184,17 @@ every comparison (frozen).
 
 - **The runner's batch size is not fixed** (ADR-017 §F3): Ollama gives it `-b 512` or `-b 1024` for a reason not yet
   known, and `env-check` neither pins nor records it. It changes prefill speed. Decide before Phase 7.
-- **A cancelled request keeps generating** (finding F-L): `rag.server` does not stop the Ollama call when the gateway
-  cancels, so the slot stays busy. It gates Phase 7.
+- ✅ **A cancelled request kept generating** (finding F-L): closed on 10 Nov 2026 (`03a05a8`). `rag.server` now closes
+  its Ollama request when the gRPC call ends. Residual: up to one prompt read (about 2 s) before the slot is free.
+- **Shutdown has a grace on both sides.** `rag.server` waits up to `RAG_SHUTDOWN_GRACE_S` (60 s) for calls in flight
+  on SIGTERM, and the gateway waits up to 60 s for its requests
+  ([`cmd-gateway.md`](../Codebase/gateway/cmd-gateway.md)).
 
 ## 9. Drawing notes
 
 - **The generation figure:** three boxes left to right (gateway, `rag.server`, Ollama), with the frozen settings
   written **on the arrow** to Ollama. The one-slot runner is the point: draw it as a single lane.
-- **The envelope figure:** one big box (16 GB) with the system's processes inside and the runner as the biggest block,
+- **The envelope figure:** one big box (the fixed envelope, no size written on it) with the system's processes inside and the runner as the biggest block,
   labelled with its footprint. Put the pressure check outside, as a gate.
 - Colours: the generation path in the miss orange `#E69F00`.
 - Do **not** write "bounds memory" anywhere near admission control: ADR-003 withdrew it.

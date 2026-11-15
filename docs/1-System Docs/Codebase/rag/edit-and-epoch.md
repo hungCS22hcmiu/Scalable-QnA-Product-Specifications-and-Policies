@@ -1,6 +1,6 @@
 # `rag/src/rag/` — the edit tool and the dataset epoch
 
-**Describes:** commit `29b24a6` (30 Oct 2026); last changed in `68d732e` (item 4.4). **Files:** `edit.py` (283 lines),
+**Describes:** commit `4c1affe` (checked 14 Nov 2026; the code is unchanged since `29b24a6`, 30 Oct); last changed in `68d732e` (item 4.4). **Files:** `edit.py` (283 lines),
 `epoch.py` (133). Governing contract: `interfaces.md` §E; decision ADR-008. **The system view** (why the order
 matters, the race) is in [`Invalidation.md`](../../Cache_Invalidation/Invalidation.md) §8–§9.
 
@@ -92,4 +92,4 @@ fails.
 
 ## 8. Commit
 
-`29b24a6`; last changed in `68d732e`.
+`4c1affe` (checked 14 Nov 2026; unchanged since `29b24a6`); last changed in `68d732e`.

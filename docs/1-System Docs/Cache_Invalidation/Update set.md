@@ -1,7 +1,8 @@
 # The update set — 20 controlled edits that measure invalidation
 
-**For:** a reader who is new to this project · **Describes:** the code at commit `29b24a6` (30 Oct 2026),
-checked on 30 Oct 2026. The update-set scripts last changed in `68d732e` (item 4.4).
+**For:** a reader who is new to this project · **Describes:** the code at commit `4c1affe` (14 Nov 2026). The
+update-set scripts have not changed since `68d732e` (item 4.4); the notes marked *14 Nov* say what changed around
+them.
 **About the numbers:** every number here comes from three functional runs on `v1` (29 Oct 2026, pressure 1–2).
 **None is citable.** RQ3's numbers come from item 6.5.
 
@@ -31,7 +32,8 @@ counted instead of assumed.
 - **20 different chunks**, one edit each.
 - **Only chunks that the questions really reach.** A probe (`make update-set-probe`) records which chunks the
   validation questions retrieve. Every edited chunk is retrieved by questions from at least 5 seed clusters,
-  so every edit has answers to purge.
+  so every edit has answers to purge. *14 Nov:* the probe ran before ADR-020 and ADR-021 changed product-scoped
+  retrieval; it has not been re-run, so "at least 5 clusters" is not re-checked.
 - **The drafting rules.** A `substantive` edit changes a number, a time window, a condition or a spec value.
   A `cosmetic` edit rewords, and a validator checks that every number in the old text is still in the new
   one. Each edit also says which cached answers should go stale, or why none should (`expected_effect`).
@@ -53,7 +55,9 @@ Redis differs from `v1`, so nothing else may use Redis or Ollama.
 2. **Force the race** (`Invalidation.md` §9): ask a question that reads the 30-day chunk, apply that edit
    1.5 s later, and check that the write-back is discarded.
 3. **Reset and fill the cache:** up to 3 validation questions per edit, from different clusters, plus 10
-   questions that no edit touches.
+   questions that no edit touches. *14 Nov:* the script sends a question's `product_id` only when the record has
+   one. 16 validation records have none, and since ADR-025 the gateway answers them with `400`, so a re-run must
+   skip them, as `replay.py` does.
 4. **Snapshot both tiers**, apply the 20 edits through `rag.edit`, and **snapshot again**.
 5. **Ask every dependent's question again.** None may come back as a hit.
 6. **Restore** the 20 chunks, stop, reset, and check that every chunk holds its saved text and vector.
@@ -107,7 +111,7 @@ plan does not yet say whether item 6.5 does that.
 
 Three runs on 29 Oct 2026 (`docs/work/2026-10-29-update-set/evidence/`, `MUTATION=on`, default arms):
 
-| Run | Completeness | Exactness | Precision | Time |
+| Run | Completeness | Exactness | Precision | Time (void, see below) |
 | :--- | :--- | ---: | ---: | ---: |
 | `live1` | 1.0 (57 of 57) | 0 | 0.684 | 476 s |
 | `live2` | 1.0 (57 of 57) | 0 | 0.702 | 383 s |
@@ -118,12 +122,18 @@ them depended on a `substantive` edit, so precision is 41 / 59 = 0.695. In other
 removed an answer that a `cosmetic` edit alone had touched. Every check passed, and the race was forced and
 discarded.
 
+**The Time column is void** (ADR-017). These runs had the model runner's prompt cache on, which is now off.
+Completeness and precision count purged entries, which the prompt cache cannot change, so they stand; any latency
+or memory reading from these runs does not.
+
 **Per edit**, the number of dependents ranged from 2 to 11. The per-edit counts add up to 97, more than 59,
 because one answer can use several edited chunks.
 
 ## 7. In Phase 6 (item 6.5)
 
-RQ3 reuses this set at `mutation: on`, with the Phase 6 harness and judged labels, on the held-out split.
+RQ3 reuses this set at `mutation: on`, with the Phase 6 harness, on the held-out split. The judged part (the
+staleness rate) needs references built from the edited corpus, which do not exist yet: the judge refuses a
+`mutation: on` run today ([`Invalidation.md`](Invalidation.md) §12).
 Completeness and precision are reported again, split into `substantive` and `cosmetic` edits, and they replace
 the functional numbers above. Completeness below 1 stops the item as a defect. `Invalidation.md` §12 has the
 full RQ3 plan.

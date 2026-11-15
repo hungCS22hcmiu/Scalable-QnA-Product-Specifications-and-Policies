@@ -1,8 +1,8 @@
 # Admission control — what the gateway does when more questions arrive than the model can answer
 
-**For:** a reader who is new to this project · **Describes:** the code at commit `29b24a6` (30 Oct 2026),
-checked on 30 Oct 2026. The admission, coalescing and handler code last changed in `ff1c6ff`. The decision
-that shapes this mechanism is ADR-003.
+**For:** a reader who is new to this project · **Describes:** the code at commit `4c1affe` (14 Nov 2026). The
+pool and the coalescer have not changed since `ff1c6ff`; around them, F-L and F-F were closed and the request size
+was capped (§11, §14). The decision that shapes this mechanism is ADR-003.
 **About the numbers:**
 - **No admission number is citable yet.** Citable numbers come from item 7.5, in Phase 7.
 - μ_gen ≈ 0.19 req/s (the model's rate) and the Tier-2 μ_hit ≈ 61 req/s are **planning figures**
@@ -240,18 +240,25 @@ should keep growing.
 - **State which μ_gen is reported.** The gateway's figure, with the permit held through write-back, is at most
   Ollama's own.
 
-## 11. What must be closed before Phase 7
+## 11. What had to be closed before Phase 7, and what is still open
 
-- **F-L: an abandoned generation keeps running.** When a client leaves during generation, the gateway releases
-  its permit. But `rag.server` does not check for the cancel, and keeps waiting on Ollama for up to 120 s.
-  Ollama's one slot is still busy, so the next admitted request **queues inside Ollama**, which is what
-  admission exists to prevent, and the bound (1 + q) · S breaks. It gates items 7.1 and 7.5. It can be closed
-  by a fix (check `context.is_active()` before generating, and close a streaming `httpx` response on cancel),
-  or by measuring that clients almost never leave during `Answer`.
-- **F-N:** the null `t_permit_wait_ms` on the fast path (§8). A contract note, then a small fix.
-- **F-F: the evaluation log closes while shutdown is still draining.** Requests in flight at SIGTERM vanish from
-  `requests.jsonl`. Stopping the load before SIGTERM avoids it; the fix is cheap and due before Phase 7.
-- **F-D:** what a live follower of a departed leader should get (§6).
+- ✅ **F-L, closed 10 Nov 2026 (`03a05a8`), with a residual.** The problem: when a client left during generation,
+  the gateway released its permit, but `rag.server` kept waiting on Ollama for up to 120 s. Ollama's one slot was
+  still busy, so the next admitted request **queued inside Ollama**, which is what admission exists to prevent,
+  and the bound (1 + q) · S broke. The fix: `rag.server` now closes its Ollama request when the gRPC call ends,
+  and a cancelled `Answer` sends no answer. **The residual:** Ollama frees the slot only after it has read the
+  whole prompt, so an abandoned request can still hold the slot for up to one prefill (1.94 s for a 987-token
+  prompt), out of the gateway's sight. It is small next to one generation, and it is stated, not hidden.
+- ✅ **F-F, fixed 12 Nov 2026 (`29da622`).** The evaluation log used to close while shutdown was still draining, so
+  requests in flight at Ctrl-C vanished from `requests.jsonl`. Now `main` waits up to 60 s for requests in flight
+  before it closes the dependency map and the log, and its last line says whether the run ended cleanly
+  ([`cmd-gateway.md`](../Codebase/gateway/cmd-gateway.md)). A run whose log does not end with
+  `gateway: run ended cleanly` is not admissible (rule 6).
+- **F-N (open):** the null `t_permit_wait_ms` on the fast path (§8). A contract note, then a small fix.
+- **F-D (open):** what a live follower of a departed leader should get (§6).
+- **Item 7.0 (planned, before Phase 7):** every Tier-1 miss embeds the question twice today, once in the gateway
+  and once in the RAG service. The embedding runner also has one slot, so the second call waits behind the
+  first. Item 7.0 sends the gateway's vector to the RAG service, so a miss embeds once.
 
 ## 12. What has been seen so far (nothing citable)
 
@@ -316,8 +323,8 @@ p99 and not the mean is the latency to report.
 - **The embedding runner is not governed.** `nomic-embed-text` also runs at one slot. Every Tier-1 miss calls
   it, and those calls queue inside Ollama, out of the gateway's sight. This may be what bounds the Tier-2
   μ_hit (item 7.2).
-- **The request size is not capped yet** (item 5.5, optional). One very large `/ask` body could take a lot of
-  gateway memory.
+- **The request size is capped, and nothing else is** (item 5.5, 12 Nov 2026). A body over 8,192 bytes gets `413`
+  before any record exists ([`whole Request.md`](../Pipelines/whole%20Request.md) ①). It is the only input guard.
 
 ## 15. Code map and further reading
 
@@ -329,7 +336,7 @@ p99 and not the mean is the latency to report.
 | The settings | `gateway/cmd/gateway/main.go` |
 | The live slot check | `experiments/scripts/env_check.py` (`make env-check`) |
 | The check by hand | `experiments/scripts/verify_admission.sh` (`make verify-admission`, after `GEN_QUEUE_BUDGET=0 make dev`) |
-| Code-level docs (not written yet) | `Codebase/gateway/admission.md`, `Codebase/gateway/coalesce.md` |
+| Code-level docs | [`Codebase/gateway/admission.md`](../Codebase/gateway/admission.md), [`Codebase/gateway/coalesce.md`](../Codebase/gateway/coalesce.md) |
 
 **Further reading:** in `docs/decisions.md`, ADR-003 (one slot), ADR-001 (measuring on one machine) and
 ADR-006 (`t_generate_ms`); `docs/contracts/interfaces.md` §A (the `503` contract) and §H (the log);

@@ -1,7 +1,7 @@
 # `gateway/internal/deps/` — the dependency map, the purge and the epoch reader
 
-**Describes:** commit `29b24a6` (30 Oct 2026); last changed in `68d732e` (item 4.4). **Files:** `deps.go`
-(413 lines), `epoch.go` (71 lines), `doc.go`, and six test files. Governing contract: `interfaces.md` §E.
+**Describes:** commit `4c1affe` (14 Nov 2026); the code last changed in `68d732e` (item 4.4); one test file was added
+for the scope arm. **Files:** `deps.go` (413 lines), `epoch.go` (71 lines), `doc.go`, and seven test files. Governing contract: `interfaces.md` §E.
 **The system view** (why blind purge, the epoch race, results) is in
 [`Invalidation.md`](../../Cache_Invalidation/Invalidation.md). The Redis records are in
 `Redis-Data Structure.md` §8. This doc explains the code.
@@ -127,11 +127,13 @@ The Redis tests run on the throwaway server (`make test-go`, port 6390; see [`te
 | `epoch_test.go` | `TestEpochFileRereadsEveryCall`, `TestEpochFileOpenRefuses`, `TestEpochFileOpenAcceptsTrailingNewline` | the file is re-read every call, and bad files are refused |
 | `t1keys_test.go` | `TestInvalidateDropsPromotedKey` | a promoted Tier-1 key is purged too |
 | `race_test.go` | `TestConcurrentRegisterInvalidateRead` | registrations, purges and `Invalidated` reads are race-free |
+| `scope_shared_test.go` | `TestInvalidateDropsASharedEntryAndItsTier1CopiesUnderTwoProducts` | a shared entry (scope arm, off) is purged with every Tier-1 copy it has under different products |
 
 ## 7. Silent failures to watch
 
 - **A registration that never happens** leaves an answer no purge can reach. Watch `Dropped()` and
-  `RegisterErrors()` at shutdown. The update-set scorer reads sources from the evaluation log, never from
+  `RegisterErrors()` at shutdown. Since `29da622` the gateway waits for requests in flight before `Close`, so a
+  `Dropped()` above 0 means the 60 s wait ran out, and the run is not clean. The update-set scorer reads sources from the evaluation log, never from
   `dep:*`, so it would still catch the miss.
 - **A failed purge plus a restart**: the tombstone is lost with the process, and the leftover Redis copy can
   be served until a retry purges it.
@@ -139,4 +141,4 @@ The Redis tests run on the throwaway server (`make test-go`, port 6390; see [`te
 
 ## 8. Commit
 
-`29b24a6`; last changed in `68d732e`.
+`4c1affe`; the code last changed in `68d732e`.

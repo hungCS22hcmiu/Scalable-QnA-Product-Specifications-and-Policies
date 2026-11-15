@@ -1,7 +1,8 @@
 # The workload pipeline — from real questions to a run's request stream
 
 **For:** the author, as a blueprint for the bottom half of D9 (Ch. 4), a strata figure, and the supervisor.
-**Describes:** the frozen `v1` workload (23 Oct 2026, ADR-013 and ADR-015) and `ask.js` at commit `29b24a6`. **About
+**Describes:** the frozen `v1` workload (23 Oct 2026, ADR-013 and ADR-015), `replay.py` and `ask.js` at commit
+`4c1affe` (14 Nov 2026). The workload files have not changed since the freeze. **About
 the numbers:** all counts are facts about the frozen data (`docs/data-card.md` §3, §4, §7).
 
 **The message, in one sentence:** *1,274 questions were written to rules fixed before the text, each tagged with the
@@ -21,7 +22,9 @@ flowchart TD
     SP --> GT{"⑤ gate checks<br/>G3: zero Tier-1 collisions<br/>G2: B-within in each split · G1 inside a split"}
     GT --> RF["⑥ run file = one split<br/>K = 622 or 652 → capacity 156 or 163"]
     RF --> Z["⑦ ask.js: Zipf over popularity rank<br/>skew 0.8 · 1.1 · 1.4 · sends product_id"]
+    RF --> RP["⑦′ replay.py (judged runs, Phase 5–6):<br/>every question once, seeded order<br/>skips the 16 with no product_id"]
     Z --> GW(["requests to POST /ask"])
+    RP --> GW
 ```
 
 ## 2. Step by step
@@ -54,7 +57,8 @@ paraphrases are never split, which would leak answers from validation into test.
 **⑤ Gate checks** ([`Corpus.md`](Corpus.md) §2 ⑥). For the workload, three matter most:
 - **G3, zero Tier-1 collisions:** no two questions with different grounding normalise to the same Tier-1 key (§5);
 - **G2 inside each split:** both splits contain same-product traps;
-- **G1 inside a split:** 21 pairs, against a floor of 50, recorded as failed (ADR-014).
+- **G1 inside a split:** 21 pairs, against a floor of 50, recorded as failed (ADR-014); 26 on today's retrieval
+  (re-measured 31 Oct 2026), still failed.
 
 **⑥ Run file and `K`.** A run draws from **one split file**. `K` is that file's number of distinct questions, and the
 cache capacity is **`round(0.25 × K)`**: 156 for validation, 163 for test. A cache smaller than the question set makes
@@ -62,7 +66,18 @@ eviction real.
 
 **⑦ The request stream.** `k6/ask.js` picks questions by a **Zipf** distribution over each record's popularity rank,
 with a skew swept over **0.8, 1.1 and 1.4** (default 1.1). Redundancy is the independent variable: uniform would make
-the cache look useless, a fixed cycle would make it look perfect. Each request sends the record's `product_id`.
+the cache look useless, a fixed cycle would make it look perfect. This is the stream of the rate sweeps (Phase 7).
+
+**⑦′ The judged runs use `replay.py` instead** (`make replay SPLIT=validation`). It sends **every question once**, one
+at a time, in a seeded order, so two runs see the same sequence and every question gets exactly one judged answer.
+It checks the memory pressure every 50 requests and stops at red.
+
+**The 16 questions with no `product_id`.** Since ADR-025 the gateway refuses a request without a `product_id` with
+`400`. 16 validation questions have none (department-level wordings), so `replay.py` skips them before it orders the
+rest: **a validation replay sends 606**, and B-within there falls from 124 to 108. The test split has none, so it
+sends all 652. The **frozen file still holds 622**, and `K` = 622 and the capacity 156 do not change. `k6/ask.js`
+still sends those 16 without a `product_id`, so they get `400` until it skips them as `replay.py` does
+(ADR-025 lists it among the callers not yet fixed).
 
 ## 3. The strata (a blueprint for a strata figure or table T8)
 
@@ -100,7 +115,7 @@ box beside it: it is defined by its grounding, not by these two axes.)*
 
 | Quantity | Value |
 | :--- | :--- |
-| questions | 1,274 (validation 622, test 652) |
+| questions | 1,274 (validation 622, test 652); a validation replay sends 606 |
 | clusters / paraphrase records / lookalike traps | 546 / 555 / 99 |
 | strata | A 761 · B-within 272 · C 150 · D 69 · B-cross 22 |
 | traps that can reach τ | 182 of 284 |
@@ -117,9 +132,10 @@ report (`Tier 2.md` §12a, row 2).
 
 ## 6. Limitations to state with this figure
 
-- **Written by a model (Claude)**, to rules fixed in advance; the Phase 5 judge must therefore **not** be Claude.
+- **Written by a model (Claude)**, to rules fixed in advance. So the judge is **not** Claude: it is `gemma3:4b`, with
+  references written by `qwen3.5:4b` (ADR-022, ADR-023; [`Judge and noise floor.md`](Judge%20and%20noise%20floor.md)).
 - **Mostly literal.** Conditions are rarely said in other words, so synonym errors (`RAG.md` §5) are understated.
-- **G1 failed** (21 of about 50 pairs): less power to show C1 on same-product traps.
+- **G1 failed** (21 of about 50 pairs; 26 on today's retrieval): less power to show C1 on same-product traps.
 
 ## 7. Drawing notes
 

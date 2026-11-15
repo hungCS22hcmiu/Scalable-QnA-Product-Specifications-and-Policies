@@ -1,7 +1,9 @@
 # `rag/src/rag/` — serving: the gRPC server, retrieval and generation
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `server.py` (89 lines), `retrieve.py` (154), `generate.py`
-(48), `cli.py` (38). Governing contract: `interfaces.md` §B; the schema is `contracts/rag/v1/rag.proto`.
+**Describes:** commit `4c1affe` (14 Nov 2026). Since 30 Oct: retrieval keeps the product's category and own chunks
+(ADR-020, ADR-021), a cancelled `Answer` stops its Ollama request (F-L), the server shuts down with a grace, and the
+prompt and the NO_ANSWER fallback changed (ADR-029). **Files:** `server.py` (160 lines), `retrieve.py` (319),
+`generate.py` (146), `cli.py` (38). Governing contract: `interfaces.md` §B; the schema is `contracts/rag/v1/rag.proto`.
 
 ## 1. Purpose
 
@@ -29,9 +31,14 @@ generation) and **`Answer`** (generate an answer from chunks). It is the only pl
 1. Read the epoch first.
 2. If the gateway sent `retrieved_chunk_ids`, **fetch exactly those** (`fetch_by_ids`) instead of retrieving again;
    else retrieve, scoped by `product_id`.
-3. `generate.generate(query, chunks)`.
-4. Yield **one** terminal chunk (`done = true`) with the text, the source chunk IDs, the model ID and the epoch.
-   Streaming per token was dropped from scope.
+3. `generate.generate(query, chunks)`, inside `generate.stop_when(stop)`, where `stop` is the event
+   **`_stop_on_rpc_end(context)`** sets when the RPC ends (`context.add_callback`). If the gateway cancels the call (its
+   client left), `generate` closes its Ollama request and raises `Cancelled`, and **no chunk is sent**: there is no
+   answer, not even a partial one (F-L, closed 10 Nov 2026).
+4. **`generate.finalize(text)`**: if the text holds the sentinel `NO_ANSWER`, it is replaced by the fixed fallback
+   sentence and `no_answer` is set (ADR-029).
+5. Yield **one** terminal chunk (`done = true`) with the text, the source chunk IDs, the model ID, the epoch and
+   `no_answer`. Streaming per token was dropped from scope.
 
 **`build_server(addr)`** binds without starting, so tests bind exactly what production binds. **`SO_REUSEPORT` is
 off**: grpcio turns it on by default, which let a second `rag.server` bind the same port and split the gateway's
@@ -40,22 +47,33 @@ connections between an old and a new server with no error. Off, the second bind 
 **`serve()`** runs `epoch.check()` **before** binding: with no valid epoch file, every response would be stamped 0
 and the gateway would discard every write-back. Then it starts and prints the epoch path and value.
 
+**`_install_shutdown(server, grace)`**: on the first SIGTERM (or SIGINT, when not ignored) the server refuses new RPCs
+and gives the ones in flight `RAG_SHUTDOWN_GRACE_S` (60 s). An `Answer` still running at the end is cancelled by gRPC,
+which fires its callback, so its Ollama request is closed too. A second signal ends the process at once.
+
 ### `retrieve.py`
 
 **`retrieve(query, top_k, product_id)`** returns `(chunks, epoch)`:
 1. Reads the epoch first.
 2. Opens the vector store (which waits for a complete index) and runs a top-k search with the query embedding.
-3. **With a `product_id`**, two steps:
-   - **`_drop_other_products`** removes only chunks of a **different** product, **after** ranking. Everything else
-     keeps the rank and mix the search produced. An earlier version filtered **before** ranking to "this product or
-     any policy"; in a small corpus that filled the top 5 with policy chunks, pushed SPEC questions into the POLICY
-     lane, and caused a real cross-product false hit (live, 10 Sep 2026).
-   - **`_ensure_own_chunk`**: if the product's own chunk did not rank, fetch it with one small scoped search and
-     splice it in, dropping the lowest-ranked survivor to keep 5. It only ever adds **that one** product's chunk, so
-     it can only lower the policy share, never raise it.
+3. **With a `product_id`**, three steps, in this order (the reasons are in [`Pipelines/RAG.md`](../../Pipelines/RAG.md) §2):
+   - **`_ensure_own_chunks`** (ADR-021): `_drop_other_products` removes only chunks of a **different** product, **after**
+     ranking; then, only when no policy chunk ranked and a slot was freed, `_refill_own` fills the freed product slots
+     with this product's best unused chunks, in score order, from one search filtered on its `doc_id`. Policy slots
+     and their order are never touched, so the lane cannot move (`_REFILL_POLICY_FREE_ONLY = True`, chosen because
+     refilling every retrieval moved MIXED lane counts).
+   - **`_ensure_own_chunk`**: if the product's own chunk is still missing, fetch it with one small scoped search and
+     put it first, dropping the lowest-ranked survivor to keep 5. It can only lower the policy share.
+   - **`_ensure_category_policies`** (ADR-020): if a policy chunk of **another category** is present
+     (`_is_foreign_policy`, using `_product_category`), one search over this category's policy chunks, and
+     `_swap_foreign_policies` replaces each foreign one with the best unused one of this category. The number of
+     policy chunks stays the same.
+
+   Each filtered search embeds the question again (LlamaIndex), which item 7.0's "embed once" work must keep in mind.
+   `RETRIEVAL_VERSION = "adr-021"` (`config.py`) names this behaviour in every run manifest.
 
 **`fetch_by_ids(chunk_ids)`** loads chunks the gateway already retrieved, **keeping its rank order** (generation is
-order-sensitive, and the namespace comes from the rank-1 document of each kind). It reads the schema's `text`
+order-sensitive, and the entry's namespace is computed from these IDs: the vote for POLICY, ADR-028). It reads the schema's `text`
 field. **A missing ID is dropped, never replaced**: an invented chunk would put text in the answer that no
 provenance record accounts for.
 
@@ -64,10 +82,22 @@ search itself is the same as `retrieve()`.
 
 ### `generate.py`
 
-**`generate(query, chunks)`** posts to Ollama's `/api/generate` with `LLM_MODEL`, `stream: false`, `think: false` and
-`num_ctx: 8192`, and returns `response`. The prompt (`_PROMPT_TEMPLATE`) is: "Answer the question using ONLY the
-context below. If the answer is not contained in the context, say you don't know.", then the chunk texts joined by
-blank lines, then the question. One `httpx.Client` per process, with a **120 s** timeout.
+**`generate(query, chunks)`** posts to Ollama's `/api/generate` the body of **`_request_body`**: `LLM_MODEL`, the
+**system text** `_SYSTEM_PROMPT`, the prompt, `stream: false`, `think: false` and `num_ctx: 8192`, and returns
+`response`. **`_post_until_stop`** runs the POST as an asyncio task with a **new `httpx.AsyncClient` per call** (120 s
+timeout) and polls the stop event; when it is set, it cancels the task, which closes this call's TCP connection, so
+Ollama stops generating, and raises **`Cancelled`**. **`stop_when(event)`** hands the event to `generate` through a
+context variable.
+
+**The prompt** (ADR-029) is two parts: `_SYSTEM_PROMPT` (one or two short sentences, start with the answer, never
+mention the facts or the context, no greeting, do not repeat the product's name, use the exact numbers and terms, and
+reply exactly `NO_ANSWER` when the facts do not answer; one example) and `_PROMPT_TEMPLATE`
+(`"Facts:\n{context}\n\nQuestion: {query}\nAnswer:"`, the chunks joined by blank lines). The full text is in
+[`Pipelines/LLM.md`](../../Pipelines/LLM.md) §2. **`prompt_sha256()`** hashes the system text, a NUL byte and the
+template; every run manifest records it. **`finalize(text)`** returns `(FALLBACK_ANSWER, True)` when
+`_NO_ANSWER_RE` (`\bno[ _]?answer\b`, any case) matches anywhere, else `(text, False)`: fail-closed, so the sentinel
+never reaches a customer. The old one-part template lives on only in `experiments/judge/reference-prompt-v1.txt`,
+for the reference writer.
 
 ### `cli.py`
 
@@ -80,6 +110,8 @@ the early weeks.
   scripts on their own ports.
 - **Called by** the gateway's `ragclient` ([`ragclient.md`](../gateway/ragclient.md)).
 - **Calls** `epoch.read`, `store.get_vector_store`, `OllamaEmbedding`, and Ollama's `/api/generate`.
+- **Tests run against a fake Ollama** (`tests/conftest.py`) and a server started with fakes (`tests/serve_with_fakes.py`),
+  so the cancel and shutdown tests need no model.
 
 ## 5. Tests that pin it
 
@@ -90,16 +122,24 @@ the early weeks.
 | `test_retrieve_scoping.py` (5) | other products dropped, policy kept; no change without a `product_id`; no cross-product contamination; no policy flood for a plain spec question (three need Redis with `v1` ingested, and skip without it) |
 | `test_server_bind.py` (2) | a second server cannot share the port; a stopped one can rebind |
 | `test_epoch.py::test_serve_refuses_before_binding` | no epoch file, no server |
+| `test_retrieve_own_chunks.py` (7) | ADR-021: the refill runs only for a policy-free retrieval, in score order, and never moves a policy slot |
+| `test_retrieve_category.py` (9) | ADR-020: a foreign-category policy chunk is swapped for one of this category; the policy count stays the same |
+| `test_generate_prompt.py` (6) | ADR-029: the pinned prompt hash, the request body, the sentinel in any form becomes the fallback |
+| `test_server_cancel.py` (6) | F-L: a cancelled `Answer` closes its Ollama request and sends no chunk; the request itself is unchanged |
+| `test_server_shutdown.py` (4) | SIGTERM and SIGINT: calls in flight finish, new RPCs are refused, the process exits 0 |
 
 ## 6. Silent failures to watch
 
-- **A cancelled `Answer` keeps running** (finding F-L): nothing checks `context.is_active()`, and `generate` blocks on
-  `httpx` for up to 120 s. Ollama's one slot stays busy after the gateway released its permit. It gates Phase 7.
+- **A cancelled `Answer`** used to keep running (finding F-L); closed on 10 Nov 2026. Residual: Ollama frees its one
+  slot only after it has read the whole prompt (up to about 2 s), out of the gateway's sight.
 - **An unknown `product_id`** is not rejected: the scoped search returns nothing, or only policy chunks.
+- **Changing `_SYSTEM_PROMPT` or the template** changes every answer and the prompt hash, which every manifest
+  records. The judge records it but does not compare it (ADR-029): the references use the writer's own prompt. So
+  nothing refuses a run under a changed prompt; only the manifest shows it. A change is an ADR.
 - **Sorting or de-duplicating in `fetch_by_ids`** would repartition the cache with no error.
 - **Two `rag.server`s on one port** were possible before `SO_REUSEPORT` was turned off; `make dev` also refuses to
   start when the port is held.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

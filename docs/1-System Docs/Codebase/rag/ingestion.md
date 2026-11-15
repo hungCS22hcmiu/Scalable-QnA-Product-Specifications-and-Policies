@@ -1,7 +1,7 @@
 # `rag/src/rag/` — ingestion: JSON files to the Redis corpus index
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `config.py` (47 lines), `chunkid.py` (20), `embedding.py` (70),
-`store.py` (105), `ingest.py` (132). Governing contract: `interfaces.md` §C (chunk IDs). The Redis records it writes
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `config.py` (54 lines), `chunkid.py` (20), `embedding.py` (70),
+`store.py` (105), `ingest.py` (132), and `docmeta.py` (202, added for the scope arm on 13 Nov 2026). Governing contract: `interfaces.md` §C (chunk IDs). The Redis records it writes
 are in `Redis-Data Structure.md` §3.
 
 ## 1. Purpose
@@ -23,9 +23,11 @@ Everything retrieval and the reuse rule read starts here, so it serves **C1** an
 
 `EMBEDDING_MODEL = nomic-embed-text`, `EMBEDDING_DIM = 768`, `CHUNK_SIZE = 256`, `CHUNK_OVERLAP = 40`, `TOP_K = 5`,
 `CORPUS_INDEX_NAME = idx:corpus`, `CORPUS_KEY_PREFIX = corpus:`, `LLM_MODEL = qwen3.5:2b-q4_K_M`,
-`LLM_MODEL_ID = qwen3.5-2b`, `LLM_THINK = False`, `LLM_NUM_CTX = 8192`. From the environment: `DATASET_VERSION`
-(**default `v1`** since 29 Oct 2026; empty counts as unset), `OLLAMA_BASE_URL`, `REDIS_URL`, `RAG_GRPC_ADDR`
-(default `0.0.0.0:50051`). Changing a frozen value mid-study invalidates every comparison.
+`LLM_MODEL_ID = qwen3.5-2b`, `LLM_THINK = False`, `LLM_NUM_CTX = 8192`, and `RETRIEVAL_VERSION = "adr-021"` (every ADR
+that changes retrieval bumps it; every run manifest records it). From the environment: `DATASET_VERSION` (**default
+`v1`** since 29 Oct 2026; empty counts as unset), `OLLAMA_BASE_URL`, `REDIS_URL`, `RAG_GRPC_ADDR` (default
+`0.0.0.0:50051`), and `RAG_SHUTDOWN_GRACE_S` (default 60: how long a SIGTERM waits for `Answer` calls in flight; not a
+frozen value). Changing a frozen value mid-study invalidates every comparison.
 
 ### `chunkid.py` — the stable chunk ID
 
@@ -70,6 +72,16 @@ in the background; a search before that sees part of the corpus with no error.
 
 It reads `data/{DATASET_VERSION}/` (default `v1`).
 
+### `docmeta.py` — `make docmeta` (the scope arm only, ADR-030)
+
+Run once per corpus, before the gateway starts with `SCOPE_ARM=on`. It reads `data/{DATASET_VERSION}/*.json` and
+writes one `docmeta:{doc_id}` hash per document: `category` for every document; for each product also `title_vec`
+(the title, embedded with the `search_document:` prefix, float32 like the Tier-2 vectors) and `bound_words` (a JSON
+list). A **bound word** is a token of the product's title and spec values that is in no policy document of its
+category and occurs in at most **10 %** of the products (`CUT`, pinned). `scope_tokens` is the tokenizer, written the
+same way as Go's `reuse.ScopeTokens` and pinned for both by `contracts/scope/cases.json`. It loads the embedding model
+only. The arm is off (ADR-031), so a measured run does not need it.
+
 ## 4. Callers and callees
 
 - **Run by** `make ingest` (`python -m rag.ingest`). Check memory pressure first: it loads the embedding model.
@@ -98,4 +110,4 @@ It reads `data/{DATASET_VERSION}/` (default `v1`).
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

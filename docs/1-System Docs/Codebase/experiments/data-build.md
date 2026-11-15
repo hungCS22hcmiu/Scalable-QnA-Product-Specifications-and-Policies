@@ -1,6 +1,6 @@
 # `experiments/scripts/` — building the corpus and the workload
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `build_pqa.py` (1,067 lines), `select_pqa.py` (1,207),
+**Describes:** commit `4c1affe` (checked 14 Nov 2026; the code is unchanged since `29b24a6`, 30 Oct). **Files:** `build_pqa.py` (1,067 lines), `select_pqa.py` (1,207),
 `answerability_check.py` (237), `check_policies.py` (424), `build_workload.py` (2,693). The provenance, licences,
 schemas and counts are in `docs/data-card.md`; the decisions are ADR-002 and ADR-011 to ADR-015.
 
@@ -112,4 +112,4 @@ import checks. They run in `make test`.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe` (checked 14 Nov 2026; unchanged since `29b24a6`).

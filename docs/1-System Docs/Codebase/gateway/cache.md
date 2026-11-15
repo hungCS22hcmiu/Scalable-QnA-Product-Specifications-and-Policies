@@ -1,7 +1,7 @@
 # `gateway/internal/cache/` — both cache tiers, the LRU bound and the purge script
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `key.go`, `normalize.go`, `entry.go`, `entry_id.go`,
-`store.go`, `tier2.go`, `capacity.go`, `purge.go`, `doc.go` (773 lines in all), and 11 test files. Governing
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `key.go`, `normalize.go`, `entry.go`, `entry_id.go`,
+`store.go`, `tier2.go`, `capacity.go`, `purge.go`, `docmeta.go`, `doc.go` (881 lines in all), and 14 test files. Governing
 contract: `interfaces.md` §D. **Every Redis key and field** is described in `Redis-Data Structure.md` §4–§6;
 this doc explains the code that reads and writes them.
 
@@ -68,7 +68,12 @@ indexes existing `t2:*` hashes in the background; a KNN during that scan returns
 no error. The gateway runs this at every start.
 
 **`Tier2Entry`** is the `t2:` hash (`Redis-Data Structure.md` §5.2). **`PutTier2(ctx, e, vec)`** writes it. The
-caller passes the same `entry_id` and `t1_key` it used for Tier 1, so both tiers share one identity.
+caller passes the same `entry_id` and `t1_key` it used for Tier 1, so both tiers share one identity. `vec` is the
+question vector, or, for a shared entry of the scope arm, the projected one.
+
+**`Scope`** (ADR-030) is stored as the plain field `scope`, **not indexed**: `namespace` is already a tag, and a shared
+entry differs only in its namespace string. `storedScope` writes only `product` or `shared` (anything else becomes
+`product`), and an entry without the field reads as `product`, so a reader can trust it. The search returns it.
 
 **`NearestTier2InNamespace(ctx, vec, namespace, k)`** runs a RediSearch hybrid query,
 `(@namespace:{ns})=>[KNN k …]`: the nearest entries **inside** one namespace. This is an optimisation, not the
@@ -79,8 +84,9 @@ touching Redis**.
 **`NearestTier2(ctx, vec, k)`** searches the whole cache. **Nothing in the gateway calls it today**; it is the
 search configuration 3 (similarity alone, ADR-019) will use once item 6.0 builds configuration selection.
 
-**`escapeTag(v)`** escapes a TAG value. Namespaces are `doc_id`s joined by `|`, and both `-` and `|` are query
-syntax: unescaped, `product-…` parses as a negation and matches nothing, with no error.
+**`escapeTag(v)`** escapes a TAG value: every character that is not a letter, a digit or `_` gets a `\`. Namespaces
+hold `-`, MIXED's `|` and POLICY's `@` (ADR-024), all query syntax: unescaped, `product-…` parses as a negation and
+matches nothing, with no error.
 
 **`nearest(…)`** runs the KNN and turns the cosine **distance** Redis returns into **similarity** (1 − distance).
 **`encodeVector`** packs float32 values little-endian, the layout Redis expects.
@@ -109,8 +115,8 @@ less means unbounded. **Both tiers of a victim go together**: deleting `t2:` alo
 serving an answer the experiment thinks is gone, and the capacity sweep would measure nothing. It returns the
 victims, so the caller can log what the bound cost.
 
-**`CachedEntries(ctx)`** is the entry count. Only the tests call it today; it is meant for the run manifest
-(item 5.1).
+**`CachedEntries(ctx)`** is the entry count. Only the tests call it; `run_manifest.py` (item 5.1) shipped without
+it.
 
 ### `purge.go`
 
@@ -118,10 +124,19 @@ victims, so the caller can log what the bound cost.
 `Purger` interface. `t1Key` may be empty; for a Tier-1-only entry, `deps/` passes the key it recorded in
 `entry:`.
 
+### `docmeta.go` — document metadata for the scope arm (ADR-030)
+
+**`LoadDocMeta(ctx)`** reads every `docmeta:*` hash once, by `SCAN` (never `KEYS`, which blocks Redis), and returns
+them by `doc_id`. `cmd/gateway` calls it at start, **only when the scope arm is on**, so the hit path never reads
+metadata. **`decodeDocMeta`** refuses, with no partial map, a title vector that is not the Tier-2 width or a
+bound-word list that is not JSON: half-read metadata would make the scope test pass every answer of that product,
+with no error. It lives here and not in `catalog/`, because `catalog/` is the demo's product list and never on
+`/ask`; like the rest of the package it stores and returns data, and decides nothing.
+
 ## 4. Callers and callees
 
-- **`cmd/gateway/main.go`**: `NewStore(rdb, embed.Dim)`, `EnsureCacheIndex` at start, and passes the store to
-  `deps.New` as the `Purger`.
+- **`cmd/gateway/main.go`**: `NewStore(rdb, embed.Dim)`, `EnsureCacheIndex` at start, `LoadDocMeta` when the scope
+  arm is on, and passes the store to `deps.New` as the `Purger`.
 - **`httpapi`**: `Get` and `Put` (Tier 1), `NearestTier2InNamespace` (`cascade.go`), `PutTier2`, `Touch`,
   `TrimToCapacity` (after each write-back, with `CACHE_CAPACITY`), `BumpHitCount`, and `Put` with `Promotion`.
 - **`deps`**: `PurgeEntry`.
@@ -136,7 +151,8 @@ The Redis tests run on the throwaway server (`make test-go`).
 | LRU trim | `TestTrimEvictsLeastRecentlyUsedFirst`, `TestEvictionRemovesBothTiers`, `TestTouchRescuesAnOtherwiseDoomedEntry`, `TestZeroCapacityEvictsNothing`, `TestEvictionLeavesDependencyRecordsAlone` |
 | Tier-1 key tracking | `TestPutRecordsTier1Key`, `TestPromotionNeedsTier2`, `TestPromotionWithoutEntryIDFails`, `TestNoOrphan`, `TestTrimDropsEveryTier1Key`, `TestTrimDropsLeaveAReusedKey` |
 | Purge | `TestPurgeEntryDeletesBothTiers`, `TestPurgeEntryLeavesReusedTier1Key`, `TestPurgeEntryReadsT1KeyFromTier2`, `TestPurgeDropsEveryTier1Key`, `TestPurgeDropsLeaveAReusedKey` |
-| Index readiness and search | `TestEnsureCacheIndexReturnsOnlyWhenIndexed`, `TestEnsureCacheIndexWaitsWhenItAlreadyExists`, four `TestWaitIndexed*` tests, `TestEscapeTagEscapesEveryCharacterThatIsQuerySyntax`, `TestNearestInNamespaceRefusesTheEmptyNamespaceWithoutTouchingRedis` |
+| Index readiness and search | `TestEnsureCacheIndexReturnsOnlyWhenIndexed`, `TestEnsureCacheIndexWaitsWhenItAlreadyExists`, four `TestWaitIndexed*` tests, `TestEscapeTagEscapesEveryCharacterThatIsQuerySyntax`, `TestNearestInNamespaceRefusesTheEmptyNamespaceWithoutTouchingRedis`, `TestTier2SearchKeepsPolicyNamespacesApart` |
+| Scope and metadata | `TestTier2ScopeRoundTripsAndAnOldEntryReadsAsProduct`, four `TestLoadDocMeta*` tests (a wrong vector width or bad JSON refuses the whole load; an empty server is an empty map, not an error) |
 
 ## 6. Silent failures to watch
 
@@ -150,4 +166,4 @@ The Redis tests run on the throwaway server (`make test-go`).
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

@@ -1,6 +1,6 @@
 # `gateway/internal/telemetry/` — the evaluation log and the answer store
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `evallog.go` (397 lines), `doc.go`, and seven test
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `evallog.go` (417 lines), `doc.go`, and seven test
 files. Governing contract: `interfaces.md` §H. The field-by-field meaning of the record is in §H; this doc
 explains how it is written.
 
@@ -27,6 +27,21 @@ breakdown. It serves **C3** (the evaluation protocol).
   absent value. The tests pin this for `support_gate` and `mixed_lane`.
 - **Gateway extension fields do use `omitempty`**, because they are not in §H: `coalesced`, `reuse_rule`,
   `candidate_entry_id`, `candidate_sources`, `invalidated_entry_id`, `tier2_search_failed`, `product_id`.
+
+**The seven fields of the scope arm and the fallback** (`interfaces.md` §H v0.37, 13 Nov 2026). None uses
+`omitempty`: a `null` is a statement ("no lane was derived", "nothing was written"), and a log from before them has
+no such keys at all, so key presence tells the two eras apart.
+
+| Field | Value |
+| :--- | :--- |
+| `scope_arm` | `on` or `off`, on **every** record, from the handler's one `ScopeOn` field |
+| `query_lane` | the lane of this request's own retrieval (`SPEC`, `POLICY`, `MIXED`); `null` on a Tier-1 hit or with no retrieval |
+| `hit_scope` | `product` or `shared` on a `TIER2_HIT`; `null` otherwise |
+| `write_scope` | the scope of the entry a MISS wrote; `null` when it wrote none (a discard, a fallback, an error) |
+| `no_answer` | `true` when the answer is the fixed fallback sentence (ADR-029); such a record is a MISS with `entry_id` `""` (invariant I15) |
+| `shared_similarity`, `shared_refusal_cause` | the shared candidate's similarity and cause, when the scope arm's second search found one; `null` otherwise |
+
+They are pinned by `httpapi/scope_test.go`, not by a test in this package.
 
 **`SetAnswer(text)`** is the **only** way a record gets an answer. It sets the hash and the text from one value,
 so they cannot differ. An empty answer is a real answer (it hashes to the empty string's digest); an empty
@@ -94,11 +109,12 @@ inadmissible under run rule 12, because a failed search degrades to a MISS and l
 - **A run with a non-zero counter** (`Dropped`, `AnswersMissing`, `GuardRefusals`, `WriteErrors`,
   `Tier2SearchFailures`) is incomplete or inadmissible, but the run itself finishes normally. The run manifest
   must record and check them.
-- **Records lost at shutdown** (finding F-F): `main` closes the log while `Shutdown` is still draining, so
-  requests in flight at SIGTERM can vanish with `Dropped()` at 0. Stop the load before SIGTERM until it is fixed.
+- **Records lost at shutdown** (finding F-F) were fixed in `29da622`: `main` now waits for requests in flight before
+  it closes the log ([`cmd-gateway.md`](cmd-gateway.md)). A second Ctrl-C still loses buffered records, and then no
+  end line is printed, so rule 6 refuses the run.
 - **Known gaps in what is written** (§H readers): `t_permit_wait_ms` is null on the fast path (F-N), and
   `coalesced` is set only on a served MISS (F-O).
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

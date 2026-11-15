@@ -1,6 +1,6 @@
 # `gateway/internal/catalog/` — the product list for the demo page
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `catalog.go` (102 lines).
+**Describes:** commit `4c1affe` (checked 14 Nov 2026; the code is unchanged since `29b24a6`, 30 Oct). **Files:** `catalog.go` (102 lines).
 
 ## 1. Purpose
 
@@ -47,4 +47,4 @@ None. It is demo-only.
 
 ## 7. Commit
 
-`29b24a6`. The package last changed in `21aaaec` (the docs consolidation, comments only).
+`4c1affe` (checked 14 Nov 2026; unchanged since `29b24a6`). The package last changed in `21aaaec` (the docs consolidation, comments only).

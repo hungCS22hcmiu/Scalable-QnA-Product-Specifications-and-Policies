@@ -1,6 +1,6 @@
 # `gateway/internal/ragclient/` — the gRPC client to the Python RAG service
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `client.go`, `retrieve.go`, `answer.go`, `doc.go`, the
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `client.go`, `retrieve.go`, `answer.go`, `doc.go`, the
 generated `ragpb/`, and six test files. Governing contract: `interfaces.md` §B; the schema is
 `contracts/rag/v1/rag.proto` (see [`contracts.md`](../contracts.md)).
 
@@ -36,15 +36,19 @@ which one is missing, so the whole response is refused.
 **`Retrieve(ctx, query, topK, productID)`**:
 1. Calls the `Retrieve` RPC. **Pass `topK = 0`**, so the server uses its own `TOP_K` from `rag/src/rag/config.py`;
    a number here would drift if the chunking changed.
-2. `productID`, when set, makes the server **scope** the search: this product's chunks plus every policy chunk
-   (`interfaces.md` §B v0.8). It never changes how the reuse decision reads the result.
+2. `productID` (always set through `/ask` since ADR-025) makes the server **scope** the search: this product's
+   chunks, and only the policy chunks of this product's category (ADR-020), with other products' places refilled by
+   this product's chunks when no policy chunk ranked (ADR-021). The steps are in
+   [`Pipelines/RAG.md`](../../Pipelines/RAG.md). It never changes how the reuse decision reads the result.
 3. No texts at all is allowed (nil). A different count is `ErrTextsMisaligned`.
 4. Only the **length** is checked here. That `Texts[i]` really belongs to `ChunkIDs[i]` rests on the server
    building both from one list, and on the live seam test.
 
 ### `answer.go`
 
-**`AnswerResult`** holds `Text`, `SourceChunkIDs`, `ModelUsed` and `DatasetEpoch`.
+**`AnswerResult`** holds `Text`, `SourceChunkIDs`, `ModelUsed`, `DatasetEpoch` and **`NoAnswer`** (`no_answer = 6` in
+the proto, ADR-029): true when `Text` is the service's fixed fallback sentence. The handler then serves it and stores
+nothing ([`httpapi.md`](httpapi.md)).
 
 **`Answer(ctx, query, topK, retrievedChunkIDs, productID)`**:
 1. Calls the streaming `Answer` RPC.
@@ -84,11 +88,12 @@ anything unreachable is a failure, never a skip. Their oracle is Redis's data, n
 - **Misaligned texts of the right length.** If the server ever built `texts` from a different list than
   `chunk_ids`, the length check would pass and the support gate would score the wrong evidence. Only
   `make seam-check` catches it; re-run it after any retrieval change.
-- **A cancelled `Answer` keeps generating** on the server (finding F-L): the server does not check for the
-  cancel, so Ollama's slot stays busy after the gateway released its permit.
-- **An unknown `product_id`** is rejected nowhere: a scoped retrieval for it returns nothing, or only policy
-  chunks, with no error (found 29 Oct 2026).
+- **A cancelled `Answer`** used to keep generating on the server (finding F-L). Closed on 10 Nov 2026: the server
+  now closes its Ollama request when the RPC ends and sends no answer. Residual: Ollama frees its slot only after it
+  has read the whole prompt (up to about 2 s).
+- **An unknown `product_id`** is still rejected nowhere (an empty one gets `400` since ADR-025): a scoped retrieval
+  for it returns nothing, or only policy chunks, with no error (found 29 Oct 2026).
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

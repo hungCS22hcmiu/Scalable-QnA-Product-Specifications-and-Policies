@@ -1,6 +1,6 @@
 # `gateway/internal/embed/` — the query embedding
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `client.go` (103 lines), `doc.go`. Governing
+**Describes:** commit `4c1affe` (14 Nov 2026); the package is unchanged since 30 Oct. **Files:** `client.go` (103 lines), `doc.go`. Governing
 contract: `interfaces.md` §F.
 
 ## 1. Purpose
@@ -40,6 +40,9 @@ the hit path, so a hang is a stall, not a slow success.
 ## 4. Callers and callees
 
 - **Built by** `cmd/gateway/main.go`: `embed.New(ollamaURL, embed.Model)`.
+- **Also built by** `cmd/gateprobe`, the offline Tier-2 probe, whose `-embedcheck` mode compares a stored workload
+  vector with the gateway's own embedding of the same question
+  ([`tier2-trial-tools.md`](../experiments/tier2-trial-tools.md)).
 - **Called by** `httpapi`'s Tier-2 cascade, at the same time as `ragclient.Retrieve`. A failed embedding
   degrades the request to a miss; the write-back then writes Tier 1 only (no vector), which is why
   `entry:{entry_id}` exists (`Redis-Data Structure.md` §8).
@@ -61,4 +64,4 @@ The package has **no test file**. `httpapi`'s tests use a fake embedder, and the
 
 ## 7. Commit
 
-`29b24a6`. The package last changed in `21aaaec` (the docs consolidation, comments only).
+`4c1affe`. The package last changed in `21aaaec` (the docs consolidation, comments only).

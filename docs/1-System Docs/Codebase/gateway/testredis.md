@@ -1,6 +1,6 @@
 # `gateway/internal/testredis/` — the Redis that Go tests use
 
-**Describes:** commit `29b24a6` (30 Oct 2026); the package was added in `bb7173c`. **Files:** `testredis.go`
+**Describes:** commit `4c1affe` (checked 14 Nov 2026; the code is unchanged since `29b24a6`, 30 Oct); the package was added in `bb7173c`. **Files:** `testredis.go`
 (103 lines), `testredis_test.go`. Background: trail `docs/work/2026-10-29-redis-index-lifecycle/`.
 
 ## 1. Purpose
@@ -62,4 +62,4 @@ fresh test server holds neither. It only reads.
 
 ## 7. Commit
 
-`29b24a6`. The package was added in `bb7173c` and has not changed since.
+`4c1affe` (checked 14 Nov 2026; unchanged since `29b24a6`). The package was added in `bb7173c` and has not changed since.

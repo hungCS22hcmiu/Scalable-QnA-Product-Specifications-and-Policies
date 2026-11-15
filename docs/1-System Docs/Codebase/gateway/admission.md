@@ -1,6 +1,6 @@
 # `gateway/internal/admission/` — the generation permit pool
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `pool.go` (120 lines), `pool_test.go`.
+**Describes:** commit `4c1affe` (checked 14 Nov 2026; the code is unchanged since `29b24a6`, 30 Oct). **Files:** `pool.go` (120 lines), `pool_test.go`.
 **The system view** (why one permit, what it protects, how it is measured) is in
 [`Admission Control.md`](../../Admission%20Control/Admission%20Control.md). This doc explains the code.
 
@@ -88,4 +88,4 @@ banner and the log, never for a decision. `httpapi` writes `Queued()` into the r
 
 ## 7. Commit
 
-`29b24a6`. The package last changed in `5bc45bf` (ADR-003, 4 Oct 2026), which reframed it around one permit.
+`4c1affe` (checked 14 Nov 2026; unchanged since `29b24a6`). The package last changed in `5bc45bf` (ADR-003, 4 Oct 2026), which reframed it around one permit.

@@ -1,7 +1,7 @@
 # `contracts/` — files that two languages must agree on
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `contracts/rag/v1/rag.proto` (82 lines) and
-`contracts/normalize/cases.json` (27 cases). The written contract they serve is `docs/contracts/interfaces.md`.
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `contracts/rag/v1/rag.proto` (85 lines),
+`contracts/normalize/cases.json` (27 cases) and `contracts/scope/cases.json` (30 cases, added 13 Nov 2026). The written contract they serve is `docs/contracts/interfaces.md`.
 
 ## 1. Purpose
 
@@ -28,7 +28,7 @@ passes through).
 | `RetrieveRequest` | `query`, `top_k` (0 = the server's `TOP_K`), `product_id` (optional; scopes the search) |
 | `RetrieveResponse` | `chunk_ids` (ranked, stable IDs, §C), `scores` (aligned), `dataset_epoch` (read before the texts, §E), `texts` (aligned with `chunk_ids`, or empty from an old server) |
 | `AnswerRequest` | `query`, `top_k`, `stream` (false), `retrieved_chunk_ids` (ground on exactly these, no second retrieval), `product_id` |
-| `AnswerChunk` | `text`, `done` (true on the terminal chunk), `source_chunk_ids` (provenance for C1 and C2), `model_used` (constant), `dataset_epoch` (gates the write-back) |
+| `AnswerChunk` | `text`, `done` (true on the terminal chunk), `source_chunk_ids` (provenance for C1 and C2), `model_used` (constant), `dataset_epoch` (gates the write-back), `no_answer = 6` (the text is the fixed fallback sentence; the gateway must not cache it; ADR-029, §B v0.37) |
 
 Fields were added over time (`texts` in §B v0.9, `retrieved_chunk_ids` in v0.7, `product_id` in v0.8) with new
 numbers, never by changing old ones, so an older peer still parses a newer message. Who reads each field and why is in
@@ -50,6 +50,17 @@ text); **no stemming**, **no stopword removal**; digits survive; **accents are k
 **Read by:** `gateway/internal/cache/normalize_contract_test.go` (Go) and `experiments/tests/test_corpus_gate.py`
 (Python).
 
+## 4a. `scope/cases.json` — the scope arm's tokenizer and projection, pinned (ADR-030)
+
+**Why it exists.** The scope arm's bound words are computed in Python (`rag/src/rag/docmeta.py`) and tested against
+answers in Go (`reuse.DecideScope`); τ_P is calibrated in Python (`scope_calibrate.py`) on the projection Go applies
+(`reuse.Project`). If the two languages tokenised or projected differently, a bound word would never be found and an
+answer that names its product would be shared, with no error. So both read one file: 11 `tokenize` cases, 10 `scope`
+cases and 9 `project` cases (with the `nearZero` constant).
+
+**Read by:** `gateway/internal/reuse/scope_contract_test.go` (Go) and `experiments/tests/test_scope_contract.py`
+(Python).
+
 ## 5. Tests that pin it
 
 `TestNormalizeMatchesCrossLanguageContract` (Go) and the corpus-gate test (Python) both run every case. The `.proto` is
@@ -63,4 +74,4 @@ pinned by the generated stubs and by the live `make seam-check`.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

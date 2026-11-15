@@ -1,7 +1,8 @@
 # `gateway/internal/reuse/` — the reuse decision (C1)
 
-**Describes:** commit `29b24a6` (30 Oct 2026). **Files:** `lane.go` (375 lines), `rule.go` (109), `cause.go`
-(127), `gate.go` (50), `support.go` (184), `support_numeric.go` (492), `doc.go`, and seven test files (66 tests).
+**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `lane.go` (466 lines), `rule.go` (115), `cause.go`
+(129), `gate.go` (50), `support.go` (184), `support_numeric.go` (492), `scope.go` (138), `doc.go`, and 11 test files
+(86 tests).
 **The ideas** (lanes, namespaces, the support gate, worked examples, every trap) are in
 [`Tier 2.md`](../../Tier%202.md) §4–§12a. This doc explains the code.
 
@@ -9,7 +10,8 @@
 
 Given a question's fresh retrieval and one cached candidate, it decides: **serve the cached answer, or not, and
 why not**. The served rule is `sim ≥ τ ∧ namespace(q) = namespace(e) ∧ support(answer(e), text(retrieve(q)))`
-(ADR-019). It serves **C1**.
+(ADR-019). A candidate found by the scope arm's shared search (off by default, ADR-030) is held to τ_P instead of
+τ. It serves **C1**.
 
 ## 2. Boundaries
 
@@ -38,10 +40,13 @@ fraction ≥ `Hi` → POLICY; ≥ `Lo` → **MIXED**; otherwise SPEC. With the o
 **`Namespace(lane, chunkIDs, productID)`**, the cache partition:
 - **SPEC:** the request's `product_id` if it has one, else the first product document in rank order. Request
   metadata wins because rank 1 is unstable across paraphrases when a catalogue has near-duplicate products.
-- **POLICY:** the **first policy document in rank order**. Rank, not set membership: two questions can retrieve
-  the same set of policies, but the right one ranks first.
-- **MIXED:** `product|policy`, the pair. Either half missing gives `""`, because half a key would widen to "any
-  product" or "any policy".
+- **POLICY:** `{policy_doc}@{product_id}` (ADR-024), where `policy_doc` comes from **`policyDocByVote`** (ADR-028):
+  the policy document with the **most** retrieved chunks, a tie going to the document whose first chunk ranks
+  better. With one chunk per document it is exactly the old rank-1 rule. Without a `product_id` (never through
+  `/ask` since ADR-025) the document alone. The separator `@` (`policyProductSeparator`) cannot appear in a
+  `doc_id`, and differs from MIXED's `|`, so a POLICY and a MIXED namespace never meet.
+- **MIXED:** `product|policy`, the pair, the policy half by the same vote. Either half missing gives `""`, because
+  half a key would widen to "any product" or "any policy".
 
 The namespace is the **document**, never the chunk, so re-chunking a document does not re-partition the cache.
 
@@ -50,13 +55,17 @@ The namespace is the **document**, never the chunk, so re-chunking a document do
 **`DecideNamespace(similarity, lane, queryNS, entryNS)`**: `similarity ≥ τ` and namespace match. It has **no
 containment term** (ADR-019).
 
-**`DecideLane(in LaneInput)`** is what the cascade calls. Pure lanes delegate to `DecideNamespace`. MIXED also
-requires the **entry to be MIXED**, a check that cannot fail today (a pair key never equals a single key) but
-turns that into an enforced rule. `LaneInput` is a struct, so two `Lane` and two `string` arguments cannot be
-swapped by mistake.
+**`DecideLane(in LaneInput)`** is what the cascade calls. It first picks the threshold: τ for a product candidate,
+τ_P for a shared one (`in.Shared`). **It fails closed:** a shared candidate on a lane other than POLICY, or with no
+τ_P, gets an infinite threshold, so a wiring mistake refuses instead of serving. Pure lanes then delegate to
+`decideNamespace`. MIXED also requires the **entry to be MIXED**, a check that cannot fail today (a pair key never
+equals a single key) but turns that into an enforced rule. `LaneInput` is a struct, so two `Lane` and two `string`
+arguments cannot be swapped by mistake.
 
-**`NamespaceDecision`** records the verdict and **which term judged it** (`Rule`), so the log can tell the lanes'
-hits apart. It also carries the containment counterfactual (`Overlap`), copied from `Decide`.
+**`NamespaceDecision`** records the verdict, the threshold it applied (`Tau`), and **which term judged it**
+(`Rule`), so the log can tell the lanes' hits apart. It also carries the containment counterfactual (`Overlap`),
+copied from `Decide`. `Judge` compares the similarity with **this** `Tau`, so the two functions cannot use different
+thresholds.
 
 ### `rule.go` — containment, kept as a counterfactual
 
@@ -66,11 +75,30 @@ are de-duplicated. An entry with no sources scores 0. With `top_k = 5` it takes 
 
 **`Jaccard(a, b)`** is the symmetric version, kept for comparison.
 
-**`Thresholds{Tau, Theta}`** are the rule's two values, set from `REUSE_TAU` and `REUSE_THETA` (demo values; τ is
-swept). **`Decide(similarity, retrieved, entrySources)`** applies `overlap ≥ θ ∧ similarity ≥ τ`. **It never
+**`Thresholds{Tau, Theta, TauP}`** are the rule's values, set from `REUSE_TAU`, `REUSE_THETA` and `REUSE_TAU_P`
+(demo values; τ is swept; θ only feeds the counterfactual; τ_P is used only by the scope arm). **`Decide(similarity, retrieved, entrySources)`** applies `overlap ≥ θ ∧ similarity ≥ τ`. **It never
 decides what is served** (ADR-019): the cascade runs it for every candidate that clears τ and reports the result: `source_overlap` in
 the evaluation record, and `overlap_decision` in the `/ask` response (not in the record). Under product-scoped
 retrieval, overlap is about 1 for any two questions about one product.
+
+### `scope.go` — the scope arm's pure part (ADR-030; off, ADR-031)
+
+Where may an answer be **served**? Everything here reads the answer and vectors, never the question text.
+- **`Scope`**: `product` (the entry lives in `{policy_doc}@{product_id}` under the raw question vector; the only form
+  with the arm off) or `shared` (it lives in the policy document's namespace under the projected vector).
+- **`DocMeta`**: a document's category; for a product also its title vector and its **bound words** (words of its
+  title and specs that name it and no other product, found in no policy document of its category and in at most
+  10 % of products).
+- **`ScopeTokens(text)`**: the tokenizer shared with Python: ASCII letters and digits, lower-cased, tokens of two
+  characters or more. `contracts/scope/cases.json` pins it for both languages, because a difference would be silent.
+- **`CanShare(product, policy, hasPolicy)`**: the category guard, used by both the write and the read side: the
+  policy document has metadata, the product has a title vector, and both have the same non-empty category.
+- **`DecideScope(lane, answer, …)`**: `shared` only for a POLICY answer that passes `CanShare` and holds **no** bound
+  word of its product; `product` otherwise.
+- **`Project(v, t)`**: `v′ = normalise(v − (v·t̂) t̂)`, the question vector with its product-title direction removed,
+  so two products' versions of one policy question come closer. `nil` when there is nothing left
+  (`|v′| ≤ 1e-6 |v|`, `nearZero`) or the vectors do not fit; the request then takes product scope only.
+- **`SharedNamespace(policyDoc)`**: the policy document alone.
 
 ### `cause.go` — one reason per judged candidate
 
@@ -81,7 +109,7 @@ log, not counted as 0.
 
 **`Judge(g, d, similarity, answer, texts, retrievedChunkIDs)`** gives the cause, in this fixed order:
 1. namespace term fails → `NAMESPACE`;
-2. `!(similarity ≥ τ)` → `SIMILARITY` (written this way so NaN refuses);
+2. `!(similarity ≥ d.Tau)` → `SIMILARITY`, with the threshold `DecideLane` chose (written this way so NaN refuses);
 3. gate off → `NONE`, without running the gate or reading `texts`;
 4. gate cannot score → `NOT_SCORED`;
 5. either arm refuses → `SUPPORT`;
@@ -137,15 +165,17 @@ gaps.
 ## 4. Callers and callees
 
 - **Called by** `httpapi`'s cascade (`cascade.go`): `Classify` and `Namespace` once per request, `DecideLane`,
-  `Decide` (the counterfactual) and `Judge` for the one candidate; and by the write-back (`handler.go`), which
-  classifies the **answer's own** sources to give the new entry its lane and namespace.
-- **Configured by** `cmd/gateway/main.go`: `Thresholds` from `REUSE_TAU` and `REUSE_THETA`, the band from
-  `LANE_SIGMA` / `LANE_SIGMA_HI` (only the two pinned bands start), the gate from `SUPPORT_GATE`.
+  `Decide` (the counterfactual) and `Judge` for each judged candidate; with the scope arm on, also `CanShare`,
+  `Project` and `SharedNamespace` for the shared search. And by the write-back (`handler.go`), which classifies the
+  **answer's own** sources to give the new entry its lane and namespace, and, with the arm on, calls `DecideScope`.
+- **Configured by** `cmd/gateway/main.go`: `Thresholds` from `REUSE_TAU`, `REUSE_THETA` and `REUSE_TAU_P`, the band
+  from `LANE_SIGMA` / `LANE_SIGMA_HI` (only the two pinned bands start), the gate from `SUPPORT_GATE`, the arm from
+  `SCOPE_ARM`.
 - **Calls** nothing.
 
 ## 5. Tests that pin it
 
-66 tests in seven files. Some that guard against a plausible wrong number:
+86 tests in 11 files. Some that guard against a plausible wrong number:
 
 | Test | Guarantees |
 | :--- | :--- |
@@ -157,6 +187,10 @@ gaps.
 | `TestSupportStopwordsArePinned`, `TestContentTokensRules` | the lexical arm's frozen list and token rules |
 | `TestNumericReaderGolden`, `TestNumericReaderRules`, `TestNumericUnitListPinned`, `TestNumericNumberWordsPinned` | the numeric arm's frozen grammar |
 | `TestSupportLexicalStaleServerIsNotScored`, `TestNumericStaleServerAndEmptyRetrieval` | a server without texts is unscored, never refused |
+| `TestPolicyNamespaceNamesTheProduct`, `TestPolicyAndMixedNamespacesNeverMeet` (`lane_policy_product_test.go`) | ADR-024's POLICY namespace, and that it never equals a MIXED one |
+| `TestVoteTwoToOneBeatsRankOne`, `TestVoteTieGoesToTheBetterRank`, `TestVoteIsStableAcrossManyCalls` (`vote_test.go`) | ADR-028's vote, its tie rule, and that map order cannot change it |
+| `TestSharedCandidateIsHeldToTauPAndProductCandidateToTau`, `TestSharedCandidateFailsClosedWithoutTauPOrOutsideThePolicyLane` (`scope_tau_test.go`) | the two thresholds, and the fail-closed rule |
+| `scope_contract_test.go` | `ScopeTokens`, `DecideScope` and `Project` match `contracts/scope/cases.json`, which the Python side reads too |
 
 ## 6. Silent failures to watch
 
@@ -168,7 +202,9 @@ gaps.
   They are frozen; a change needs an ADR.
 - **A namespace computed from the query's grounding at write-back** would partition entries wrongly; the write-back
   uses the answer's own sources.
+- **The Go and Python tokenizers drifting apart** (scope arm): a bound word would never be found, and an answer that
+  names its product would be shared with every product. The shared contract cases catch it.
 
 ## 7. Commit
 
-`29b24a6`.
+`4c1affe`.

@@ -1,8 +1,9 @@
 # Invalidation — how a source edit removes every answer built on it
 
-**For:** a reader who is new to this project · **Describes:** the code at commit `29b24a6` (30 Oct 2026),
-checked on 30 Oct 2026. The invalidation code last changed in `68d732e` (item 4.4). The decision that shapes
-it most is ADR-008.
+**For:** a reader who is new to this project · **Describes:** the code at commit `4c1affe` (14 Nov 2026). The
+dependency map and the purge have not changed since `68d732e` (item 4.4); around them, shutdown now waits for
+requests in flight (`29da622`), a fallback answer is never registered (ADR-029), and shared entries exist on the
+scope arm, which is off (ADR-030). The decision that shapes it most is ADR-008.
 **About the numbers:**
 - **The Phase 4 numbers (§11) come from functional runs on `v1`**, the frozen corpus, at memory pressure 1–2.
   They show that the mechanism works. They are **not citable**.
@@ -110,6 +111,15 @@ answer in the cache with **no dependency record**, so no purge could ever reach 
 below 1 with no error. So `Register` waits on the writer's queue instead. A registration refused after
 shutdown, or one whose Redis write fails, is counted (`Dropped`, `RegisterErrors`) and logged, never lost
 without a trace.
+
+**Two cases register nothing, on purpose.** A write-back discarded by the epoch guard (§9), and a fallback answer:
+when the model found no answer, the fixed sentence is served and nothing is cached (ADR-029,
+[`write-back.md`](../Pipelines/write-back.md) ⓪). Nothing is cached, so there is nothing a purge must reach.
+
+**Shutdown waits for registrations** (`29da622`, 12 Nov 2026). On Ctrl-C the gateway stops taking requests and
+waits up to 60 s for the ones in flight, so their write-backs register before the writer and the log close. A
+registration can be `Dropped` only if that wait runs out, and then the run does not end cleanly
+([`cmd-gateway.md`](../Codebase/gateway/cmd-gateway.md)).
 
 ## 6. One writer, and a snapshot the hit path reads without a lock
 
@@ -249,8 +259,10 @@ explains each number.
 
 ## 12. The RQ3 plan (item 6.5)
 
-RQ3 runs the Phase 6 harness, with judged labels, at `mutation: on`, on the held-out split. It reports four
-things:
+RQ3 runs the Phase 6 harness at `mutation: on`, on the held-out split. It reports four things. **One part is not
+built yet:** the judge refuses a `mutation: on` run today (`judge.py`), because its references were written from the
+corpus before any edit. Staleness (a) needs references built from the edited corpus, which `metrics.md` M13 names and
+item 6.5 must build.
 - **(a) Staleness:** how often a conventional cache serves a stale answer under source change, configuration
   `(3, on)`, against the full system, `(5, on)`.
 - **(b) Completeness and precision** on `(5, on)`, split into `substantive` and `cosmetic` edits. These replace
@@ -284,6 +296,10 @@ Item 7.4 adds the hit path's p99 latency while purges fire under load (Phase 7).
   Accepted and counted in `LateDiscards`.
 - **Precision is judged per edit, not per entry** ([`Update set.md`](Update%20set.md) §5).
 - **Predictor-gated purging is future work** (proposal §14).
+- **A shared entry is purged more widely** (scope arm only, off; ADR-030). One shared answer serves every product of
+  a category, so it has Tier-1 copies under several products, and one edit of its policy removes it for all of them.
+  The purge reaches every copy through `lru:t1keys` (test
+  `TestInvalidateDropsASharedEntryAndItsTier1CopiesUnderTwoProducts`).
 
 ## 14. Tests that pin it
 
@@ -316,7 +332,7 @@ epoch advance standing in for the edit) and `make update-set-check` ([`Update se
 | The Tier-1 compare-and-delete script | `gateway/internal/cache/purge.go` and `capacity.go` |
 | The edit | `rag/src/rag/edit.py` |
 | The epoch file and its advance | `rag/src/rag/epoch.py` (`make epoch-advance`) |
-| Code-level doc (not written yet) | `Codebase/gateway/deps.md`, `Codebase/rag/edit-and-epoch.md` |
+| Code-level docs | [`Codebase/gateway/deps.md`](../Codebase/gateway/deps.md), [`Codebase/rag/edit-and-epoch.md`](../Codebase/rag/edit-and-epoch.md) |
 
 **Further reading:** `interfaces.md` §E (every rule, as the contract); `Redis-Data Structure.md` §8 (the
 records); ADR-008 (the epoch outside Redis) and ADR-009 (the gate hiding a missed purge) in
