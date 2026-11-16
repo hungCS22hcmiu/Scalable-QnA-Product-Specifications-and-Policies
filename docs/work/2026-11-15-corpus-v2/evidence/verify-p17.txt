@@ -1,0 +1,69 @@
+cd gateway && go vet ./...
+All checks passed!
+cd gateway && go build ./...
+?   	github.com/hung/thesis/gateway/cmd/gateprobe	[no test files]
+ok  	github.com/hung/thesis/gateway/cmd/gateway	(cached)
+ok  	github.com/hung/thesis/gateway/internal/admission	(cached)
+ok  	github.com/hung/thesis/gateway/internal/cache	(cached)
+?   	github.com/hung/thesis/gateway/internal/catalog	[no test files]
+ok  	github.com/hung/thesis/gateway/internal/coalesce	(cached)
+ok  	github.com/hung/thesis/gateway/internal/deps	(cached)
+?   	github.com/hung/thesis/gateway/internal/embed	[no test files]
+ok  	github.com/hung/thesis/gateway/internal/httpapi	(cached)
+ok  	github.com/hung/thesis/gateway/internal/ragclient	(cached)
+?   	github.com/hung/thesis/gateway/internal/ragpb	[no test files]
+ok  	github.com/hung/thesis/gateway/internal/reuse	(cached)
+ok  	github.com/hung/thesis/gateway/internal/telemetry	(cached)
+ok  	github.com/hung/thesis/gateway/internal/testredis	(cached)
+============================= test session starts ==============================
+platform darwin -- Python 3.13.0, pytest-9.1.1, pluggy-1.6.0
+rootdir: /Users/hung/Desktop/Sem1/thesis/rag
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.14.2
+collected 109 items
+
+tests/test_chunkid.py .....                                              [  4%]
+tests/test_dataset_version.py ...                                        [  7%]
+tests/test_edit_failures.py ......                                       [ 12%]
+tests/test_edit_order.py ....                                            [ 16%]
+tests/test_epoch.py .....................                                [ 35%]
+tests/test_generate_prompt.py ...............                            [ 49%]
+tests/test_ingest_nodes.py .....                                         [ 54%]
+tests/test_retrieve_category.py ..........                               [ 63%]
+tests/test_retrieve_own_chunks.py ...........                            [ 73%]
+tests/test_retrieve_scoping.py .....                                     [ 77%]
+tests/test_retrieve_texts.py ...                                         [ 80%]
+tests/test_server_bind.py ..                                             [ 82%]
+tests/test_server_cancel.py ......                                       [ 88%]
+tests/test_server_epoch.py ......                                        [ 93%]
+tests/test_server_shutdown.py .....                                      [ 98%]
+tests/test_store_index_ready.py .                                        [ 99%]
+tests/test_store_index_timeout.py .                                      [100%]
+
+============================= 109 passed in 15.99s =============================
+........................................................................ [  4%]
+........................................................................ [  8%]
+........................................................................ [ 12%]
+........................................................................ [ 17%]
+........................................................................ [ 21%]
+........................................................................ [ 25%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 51%]
+........................................................................ [ 56%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 82%]
+........................................................................ [ 86%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+........................................................................ [ 99%]
+...........                                                              [100%]
+1667 passed in 54.49s

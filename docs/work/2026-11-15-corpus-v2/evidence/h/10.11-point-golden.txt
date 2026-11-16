@@ -1,0 +1,2 @@
+point-metrics FAILED: request 06GSEYGX1FBG9NZSK7F8G23KTG: 0 workload queries match its (query_raw, product_id); it must be exactly one
+make: *** [point-metrics] Error 1

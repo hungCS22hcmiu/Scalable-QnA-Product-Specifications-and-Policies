@@ -493,3 +493,28 @@ The references are kept; no re-write in green. A timing number from these steps 
 dataset version from the run manifest. `run_manifest.py` writes the `corpus` block from
 `data/{dataset_version}-freeze.json`, and `run_manifest check` refuses a digest that is not that file's.
 `interfaces.md` v0.38 says this. §2 is not edited; no code changes.
+
+**Step 9.4 failed: the `v2` default reached a `v1` test (RCA, 2026-11-16).** With `DATASET_VERSION ?= v2`, `make
+verify` failed one test: `test_scope_contract.py::test_build_on_the_real_corpus_gives_every_document_a_category`,
+302 rows against 164. *Cause:* `rag.config` reads `DATASET_VERSION` from the environment at import, `docmeta.build()`
+with no path reads that corpus, and the Makefile exports the variable to every recipe, the two pytest lines of `test`
+included (`verify` reaches them through `$(MAKE) test`). The export came in at step 1.7, beyond its text; while the
+default was `v1` it did nothing. *Test or code:* code (the recipe's environment); the test is a correct `v1` test and
+is not edited. A run of both suites under `v1`, `v2` and a fake value changed only this test, and Go reads no
+`DATASET_VERSION`. *Gap:* §3.8 lists no failure mode for tests reading the exported default; the promise "every `v1`
+test still sees `v1`" covered only `--dataset`. *Fix (plan Phase 17):* `DATASET_VERSION=v1` as a prefix on the two
+pytest lines; the `v2` default and the export stay, since real commands need them. Not a target-specific variable: a
+command-line `DATASET_VERSION=v2` beats it and reaches the sub-make. Not a conftest pin: that changes what every
+existing test sees. Not keeping `v1` as the default: a forgotten prefix on `make docmeta` would write `v1`'s rows into a
+`v2` Redis and delete the other 138 `docmeta:*` keys with an "ok". *Can hide:* a `v2`-only bug in code that reads the
+environment; so a new `v2` test passes its path itself. *Prevention:* a dataset design that promises "every test
+still sees X" lists each environment read and gives it a §3.8 failure mode.
+
+**Step 10.11 needed `DATASET_VERSION=v1` (the one quick fix, 2026-11-16).** `make point-metrics` on the `v1` run
+`2026-11-01T21-17-56_cfg4_judgecost` stopped: a request matched 0 workload queries. The Makefile's global
+`WORKLOAD ?= data/workload-$(VERSION).json` (`VERSION` follows `DATASET_VERSION`) is passed to `point-metrics` when no
+`WORKLOAD` is given, so with the `v2` default the `v1` run was joined to `data/workload-v2.json`, where the 16 R10 rows
+differ. The RCA above searched environment reads, not Makefile defaults built from the version (`WORKLOAD`, `RUN1`,
+`RUN2`). The run is `v1`, so the command names `v1`, as every `v1` command must since 9.4: `DATASET_VERSION=v1 make
+point-metrics RUN_ID=…` gives 22 / 80 / 94 → 0.1971, as condition 11 asks. No code changes. For a `v2` run the default
+is `data/workload-v2.json`, the right file; Entry 11's slices still join the whole workload, as they did on `v1`.

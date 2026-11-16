@@ -641,3 +641,29 @@ the arm-off run `2026-11-14T01-43-29_cfg4_scope-off` gives 606, 232, 180, 147, 8
 
 **The limit.** The labels come from clusters that were built (ADR-013), so a label false hit can be judged right. M22 says
 nothing about whether an answer is right; that is M08.
+
+## Entry 19 — 2026-11-16 21:45 +0700 — the `v2` corpus, and `point_metrics.py` reads its split names (item 6.0b)
+
+Written after `v2` is frozen and its end-to-end run is judged, and before the sweep of item 6.1 runs on `v2`. Item 6.0b of
+`super-plan.md`; trail `docs/work/2026-11-15-corpus-v2/`; ADR-035. It cites Entries 9–18 and edits none of them. Counts
+and hashes only: no question, answer or evidence text is in this entry. Every number is `citable: no`.
+
+**The corpus.** `v2`, frozen in `data/v2-freeze.json`, sha256 **`721d1c4921fb71c6af98134d27d436a2ad4935cc66633a6bacf4ae94593d1f63`**.
+Snapshot digest `2d4cfd604a14ab89e347b8a9510874a546bbe1dde22dfe72f13991316e6fdbf0` (305 files). `K` and capacity
+(`round(0.25 × K)`): whole workload 2,759 / 690, validation 1,385 / 346, test 1,374 / 344.
+
+**The reference sets** (the pinned writer, `reference-writer-v1.json`, unchanged): `experiments/references/v2/validation/`,
+`index.jsonl` sha256 `7f2403b13f6c71156f2514005f27694b1d5b5270fe863ae862d4c56c7b5d60b5` (1,385, of which 606 copied byte
+for byte from `v1`'s set); `experiments/references/v2/test/`, `index.jsonl` sha256
+`506d96ffb2fc4642914d971496c32a07ed24114ff1643bec17a61bb712bac0c8` (1,374).
+
+**The code.** `experiments/scripts/point_metrics.py`, sha256 **`16830081b374b6e9222223d2f10b859b8a790d627adf23b865cab00a2e8023b1`**.
+Entry 9 pinned `ddc1ccca…`. The only change is two lines in `SPLIT_FILES`, which name `workload-v2-validation.json` and
+`workload-v2-test.json` as `validation` and `test`. The reason: the split names of `v2`; counting unchanged. Every other
+file an entry pins is equal to its pin today (checked 2026-11-16): `select_point.py` (Entry 11), `reuse_oracle.py`
+(Entry 18), the judge's prompt and reference prompt, `retrieve.py`, the scope cases, `scope-calibrate.json` and the
+noise floor's `floor.json`.
+
+**The end-to-end run.** `2026-11-16T20-16-46_cfg4_v2-smoke-explore` (configuration 4, mutation off, gate off, scope arm
+off, capacity 346) replayed all 1,385 validation queries, `admissible: true`, judged with 0 unparsed. It is a functional
+check of the `v2` pipeline, not a look at any pre-registered contrast; its counts are in the trail.

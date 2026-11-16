@@ -1,0 +1,5 @@
+python3 experiments/scripts/build_workload.py --dataset v2 verify
+  whole      K=2759 capacity=690
+  validation K=1385 capacity=346
+  test       K=1374 capacity=344
+workload-verify: PASS

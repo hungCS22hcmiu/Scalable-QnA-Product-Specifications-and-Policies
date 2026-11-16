@@ -1,0 +1,46 @@
+python3 experiments/scripts/check_policies.py --dataset v2 
+policies /Users/hung/Desktop/Sem1/thesis/data/policies-v2
+chunker  {'kind': 'rag.ingest.record_to_document + SentenceSplitter', 'chunk_size': 256, 'chunk_overlap': 40, 'llama_index_core': '0.14.23'}
+
+  doc_id                                     words chunks   value term@0
+  policy-return-cameras                        710      4       —    yes
+  policy-return-electronics                    570      4       —    yes
+  policy-return-furniture-opened               566      4     4/4    yes
+  policy-return-furniture-unopened             564      4     4/4    yes
+  policy-return-gaming                         659      4       —    yes
+  policy-return-laptops-new                    564      4     3/4    yes
+  policy-return-laptops-renewed                585      4     4/4    yes
+  policy-return-mattresses                     572      4       —    yes
+  policy-return-monitors                       615      4       —    yes
+  policy-return-phones-opened                  572      4     4/4    yes
+  policy-return-phones-unopened                559      4     4/4    yes
+  policy-return-tablets                        637      4       —    yes
+  policy-warranty-cameras                      601      4       —    yes
+  policy-warranty-electronics                  558      4       —    yes
+  policy-warranty-furniture                    562      4       —    yes
+  policy-warranty-gaming-domestic              647      4     4/4    yes
+  policy-warranty-gaming-international         623      4     4/4    yes
+  policy-warranty-laptops                      555      4       —    yes
+  policy-warranty-mattresses-domestic          580      4     4/4    yes
+  policy-warranty-mattresses-international     615      4     4/4    yes
+  policy-warranty-monitors-domestic            633      4     4/4    yes
+  policy-warranty-monitors-international       598      4     4/4    yes
+  policy-warranty-phones-domestic              567      4     3/4    yes
+  policy-warranty-phones-international         600      4     4/4    yes
+  policy-warranty-tablets                      586      4       —    yes
+
+  sibling token Jaccard (a statistic, not a gate):
+    policy-return-furniture-opened ~ policy-return-furniture-unopened: 0.965
+    policy-return-laptops-new ~ policy-return-laptops-renewed: 0.954
+    policy-return-phones-opened ~ policy-return-phones-unopened: 0.936
+    policy-warranty-gaming-domestic ~ policy-warranty-gaming-international: 0.561
+    policy-warranty-mattresses-domestic ~ policy-warranty-mattresses-international: 0.509
+    policy-warranty-monitors-domestic ~ policy-warranty-monitors-international: 0.544
+    policy-warranty-phones-domestic ~ policy-warranty-phones-international: 0.550
+
+  G5 before (families split): 7
+  G5 after (documents naming an undeclared value): 0
+
+  [PASS] G5  condition-splitting (declared axes, lexical)
+         7 families split, 25/25 policy documents clean; the author's read of every document is the other half of G5
+  [PASS] schema, terms and chunks

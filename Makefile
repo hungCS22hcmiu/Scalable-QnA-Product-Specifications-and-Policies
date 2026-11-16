@@ -52,9 +52,10 @@ export DATASET_EPOCH_FILE
 # The dataset version (item 6.0b): v1 is the frozen corpus, v2 the rebuilt one. It is passed as
 # `--dataset $(DATASET_VERSION)` to every target of the scripts that were bound to v1, and it is exported,
 # so rag.config (ingest, docmeta, the rag.server a `make dev` starts) reads the same value. The default
-# stays v1 until plan step 9.4 of docs/work/2026-11-15-corpus-v2 moves it. This is not the gate's
-# VERSION (below), which only names the corpus folder, and which follows this one unless it is given.
-DATASET_VERSION ?= v1
+# moved from v1 to v2 at plan step 9.4 of docs/work/2026-11-15-corpus-v2 (2026-11-16); a v1 command now
+# needs DATASET_VERSION=v1. This is not the gate's VERSION (below), which only names the corpus folder,
+# and which follows this one unless it is given.
+DATASET_VERSION ?= v2
 export DATASET_VERSION
 
 .DEFAULT_GOAL := help
@@ -75,10 +76,11 @@ spike: ## Feasibility spike — measure the memory envelope. SPENT: already froz
 	@echo "Baseline:"; vm_stat | head -4; sysctl hw.memsize; sysctl vm.swapusage
 
 # Loads nomic-embed-text: check `sysctl kern.memorystatus_vm_pressure_level` = 1 (normal, green) first, every time.
-# The corpus is data/$$DATASET_VERSION (default v1 since 2026-10-29: the author retired dev-v0, item 4.4).
+# The corpus is data/$$DATASET_VERSION (default v2 since 2026-11-16, plan step 9.4 of docs/work/2026-11-15-corpus-v2;
+# v1 from 2026-10-29, when the author retired dev-v0, item 4.4).
 #   DATASET_VERSION=dev-v0 make ingest   # the old development corpus, only if you need it
 # This is NOT Make's VERSION (that one is v1 for the gate, and would flip the default by accident).
-ingest: ## Build the index from the corpus in data/$DATASET_VERSION (default v1). Memory check first
+ingest: ## Build the index from the corpus in data/$DATASET_VERSION (default v2). Memory check first
 	cd $(RAG) && $(PY) -m rag.ingest
 
 # Item 6.0a: one hash per document, docmeta:{doc_id} (category; for products a title vector and the bound
@@ -423,12 +425,13 @@ test-isolation-check: test-go ## Bugfix 2026-10-29: the Go tests must not drop t
 
 test: ## Run all tests (the Go Redis tests on their own throwaway server)
 	@$(MAKE) --no-print-directory test-go
-	@if command -v pytest >/dev/null; then (cd $(RAG) && pytest); \
+	@# The suites are v1's (ADR-035): pin v1 so the exported default never reaches them; a v2 test names its path.
+	@if command -v pytest >/dev/null; then (cd $(RAG) && DATASET_VERSION=v1 pytest); \
 	else echo "pytest SKIPPED — not installed"; fi
 	@# experiments/ has its own suite and is NOT covered by rag/pyproject.toml's testpaths.
 	@# Invoked separately rather than by widening testpaths, because rag/ is an installed package
 	@# and experiments/scripts/ is a directory of runnable scripts -- different import stories.
-	@if command -v pytest >/dev/null; then pytest experiments/tests -q; \
+	@if command -v pytest >/dev/null; then DATASET_VERSION=v1 pytest experiments/tests -q; \
 	else echo "pytest SKIPPED — not installed"; fi
 
 lint: ## Format check + vet + python lint

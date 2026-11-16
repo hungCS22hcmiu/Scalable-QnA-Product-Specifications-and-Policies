@@ -1,0 +1,13 @@
+# floors of done condition 5, on the built workload
+
+validation: 1385 queries · A 828 (floor 400) · B-within 212 (floor 150) · C 166 (floor 100) · D 153 (floor 60) · B-cross 26 (floor 50)
+test: 1374 queries · A 831 (floor 400) · B-within 221 (floor 150) · C 151 (floor 100) · D 142 (floor 60) · B-cross 29 (floor 50)
+total: 2759 queries (range 2500 - 3300)
+queries without a product_id: 0
+B-cross at cosine >= 0.85 with their partner, validation: 1 (need 20, or every one of the corpus's 4 same-leaf pairs at title cosine >= 0.85)
+B-cross at cosine >= 0.85 with their partner, test: 1 (need 20, or every one of the corpus's 4 same-leaf pairs at title cosine >= 0.85)
+policy A and C queries with real PQA wording, validation: 48 of 174 = 0.276 (printed, not gated)
+policy A and C queries with real PQA wording, test: 39 of 162 = 0.241 (printed, not gated)
+policy A and C queries with real PQA wording, whole workload: 87 of 336 = 0.259 (floor: v1's 57 of 171 = 0.333)
+
+FAIL: validation B-cross: 26 is below the floor 50; test B-cross: 29 is below the floor 50; validation B-cross reach: 1 is below 4; test B-cross reach: 1 is below 4; real-wording share 0.259 is below v1's 57 of 171 = 0.333

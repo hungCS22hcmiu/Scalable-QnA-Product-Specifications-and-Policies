@@ -1,0 +1,7 @@
+python3 experiments/scripts/judge_references.py --dataset v2 gold-check --split "validation"
+Metadata length (217) is close to chunk size (256). Resulting chunks are less than 50 tokens. Consider increasing the chunk size or decreasing the size of your metadata to avoid this.
+split validation: 1385 queries, 1385 distinct pairs
+  by stratum:   A 828, B-cross 26, B-within 212, C 166, D 153
+  by answerable: true 1297, false 88
+  with two documents: 153
+judge-gold-check: ok

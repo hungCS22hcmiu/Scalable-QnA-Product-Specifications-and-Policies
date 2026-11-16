@@ -1,0 +1,570 @@
+{
+  "run_id": "2026-11-16T20-16-46_cfg4_v2-smoke-explore",
+  "config": "4",
+  "arms": {
+    "config_id": 4,
+    "mutation": "off",
+    "support_gate": "off",
+    "mixed_lane": "off",
+    "scope_arm": "off"
+  },
+  "tau": 0.85,
+  "workload": {
+    "file": "data/workload-v2-validation.json",
+    "sha256": "8e5075d0344c870119174547280047a55fbebb6bb186d794d990e83eae4b610f",
+    "split": "validation"
+  },
+  "admissible": true,
+  "rates_reportable": true,
+  "requests": 1385,
+  "served": 1385,
+  "hits": {
+    "total": 525,
+    "TIER1_HIT": 0,
+    "TIER2_HIT": 525
+  },
+  "misses": 860,
+  "other_cache": {},
+  "hit_rate": {
+    "k": 525,
+    "n": 1385,
+    "rate": 0.3791,
+    "wilson95": [
+      0.3539,
+      0.4049
+    ]
+  },
+  "a_prime": {
+    "k_prime": 90,
+    "E": 354,
+    "n": 525,
+    "entry_miss_unparsed": 0,
+    "judged": {
+      "k": 90,
+      "n": 525,
+      "rate": 0.1714,
+      "wilson95": [
+        0.1416,
+        0.206
+      ]
+    },
+    "within_E": {
+      "judged": {
+        "k": 90,
+        "n": 354,
+        "rate": 0.2542,
+        "wilson95": [
+          0.2117,
+          0.3021
+        ]
+      },
+      "corrected": 0.1974,
+      "unclipped": 0.1974,
+      "interval": [
+        0.0,
+        0.5649
+      ],
+      "consistent": true,
+      "z": 2.394
+    },
+    "corrected": 0.1331,
+    "interval": [
+      0.0,
+      0.3809
+    ],
+    "consistent": true
+  },
+  "m08": {
+    "judged": {
+      "k": 241,
+      "n": 525,
+      "rate": 0.459,
+      "wilson95": [
+        0.4169,
+        0.5018
+      ]
+    },
+    "corrected": 0.5353,
+    "unclipped": 0.5353,
+    "interval": [
+      0.2047,
+      1.0
+    ],
+    "consistent": true,
+    "z": 2.394,
+    "k": 241,
+    "n": 525,
+    "layers": {
+      "retrieval": 9,
+      "inherited": 146,
+      "reuse": 86,
+      "undecided": 0
+    }
+  },
+  "m20": {
+    "k": 343,
+    "n": 860,
+    "rate": 0.3988,
+    "wilson95": [
+      0.3666,
+      0.4319
+    ]
+  },
+  "verdicts": {
+    "CORRECT": 801,
+    "INCORRECT": 584,
+    "UNPARSED": 0,
+    "none": 0
+  },
+  "layers": {
+    "retrieval": 41,
+    "generation": 311,
+    "inherited": 146,
+    "reuse": 86,
+    "undecided": 0
+  },
+  "unparsed": {
+    "hits": 0,
+    "misses": 0
+  },
+  "join": {
+    "records": 1385,
+    "joined": 1385
+  },
+  "slices": {
+    "SPEC": {
+      "requests": 954,
+      "served": 954,
+      "hits": {
+        "total": 501,
+        "TIER1_HIT": 0,
+        "TIER2_HIT": 501
+      },
+      "misses": 453,
+      "other_cache": {},
+      "hit_rate": {
+        "k": 501,
+        "n": 954,
+        "rate": 0.5252,
+        "wilson95": [
+          0.4934,
+          0.5567
+        ]
+      },
+      "a_prime": {
+        "k_prime": 79,
+        "E": 341,
+        "n": 501,
+        "entry_miss_unparsed": 0,
+        "judged": {
+          "k": 79,
+          "n": 501,
+          "rate": 0.1577,
+          "wilson95": [
+            0.1284,
+            0.1922
+          ]
+        },
+        "within_E": {
+          "judged": {
+            "k": 79,
+            "n": 341,
+            "rate": 0.2317,
+            "wilson95": [
+              0.19,
+              0.2793
+            ]
+          },
+          "corrected": 0.1601,
+          "unclipped": 0.1601,
+          "interval": [
+            0.0,
+            0.5146
+          ],
+          "consistent": true,
+          "z": 2.394
+        },
+        "corrected": 0.109,
+        "interval": [
+          0.0,
+          0.3503
+        ],
+        "consistent": true
+      },
+      "m08": {
+        "judged": {
+          "k": 219,
+          "n": 501,
+          "rate": 0.4371,
+          "wilson95": [
+            0.3943,
+            0.4809
+          ]
+        },
+        "corrected": 0.4991,
+        "unclipped": 0.4991,
+        "interval": [
+          0.1672,
+          0.9563
+        ],
+        "consistent": true,
+        "z": 2.394,
+        "k": 219,
+        "n": 501,
+        "layers": {
+          "retrieval": 0,
+          "inherited": 140,
+          "reuse": 79,
+          "undecided": 0
+        }
+      },
+      "m20": {
+        "k": 159,
+        "n": 453,
+        "rate": 0.351,
+        "wilson95": [
+          0.3085,
+          0.396
+        ]
+      },
+      "verdicts": {
+        "CORRECT": 576,
+        "INCORRECT": 378,
+        "UNPARSED": 0,
+        "none": 0
+      },
+      "layers": {
+        "retrieval": 0,
+        "generation": 159,
+        "inherited": 140,
+        "reuse": 79,
+        "undecided": 0
+      },
+      "unparsed": {
+        "hits": 0,
+        "misses": 0
+      }
+    },
+    "POLICY": {
+      "requests": 278,
+      "served": 278,
+      "hits": {
+        "total": 24,
+        "TIER1_HIT": 0,
+        "TIER2_HIT": 24
+      },
+      "misses": 254,
+      "other_cache": {},
+      "hit_rate": {
+        "k": 24,
+        "n": 278,
+        "rate": 0.0863,
+        "wilson95": [
+          0.0587,
+          0.1252
+        ]
+      },
+      "a_prime": {
+        "k_prime": 11,
+        "E": 13,
+        "n": 24,
+        "entry_miss_unparsed": 0,
+        "judged": {
+          "k": 11,
+          "n": 24,
+          "rate": 0.4583,
+          "wilson95": [
+            0.2789,
+            0.6493
+          ]
+        },
+        "within_E": {
+          "judged": {
+            "k": 11,
+            "n": 13,
+            "rate": 0.8462,
+            "wilson95": [
+              0.5776,
+              0.9567
+            ]
+          },
+          "corrected": 1.0,
+          "unclipped": 1.1739,
+          "interval": [
+            0.3817,
+            1.0
+          ],
+          "consistent": true,
+          "z": 2.394
+        },
+        "corrected": 0.5417,
+        "interval": [
+          0.2068,
+          0.5417
+        ],
+        "consistent": true
+      },
+      "m08": {
+        "judged": {
+          "k": 22,
+          "n": 24,
+          "rate": 0.9167,
+          "wilson95": [
+            0.7415,
+            0.9768
+          ]
+        },
+        "corrected": 1.0,
+        "unclipped": 1.2902,
+        "interval": [
+          0.6747,
+          1.0
+        ],
+        "consistent": true,
+        "z": 2.394,
+        "k": 22,
+        "n": 24,
+        "layers": {
+          "retrieval": 9,
+          "inherited": 6,
+          "reuse": 7,
+          "undecided": 0
+        }
+      },
+      "m20": {
+        "k": 128,
+        "n": 254,
+        "rate": 0.5039,
+        "wilson95": [
+          0.4428,
+          0.5649
+        ]
+      },
+      "verdicts": {
+        "CORRECT": 128,
+        "INCORRECT": 150,
+        "UNPARSED": 0,
+        "none": 0
+      },
+      "layers": {
+        "retrieval": 28,
+        "generation": 109,
+        "inherited": 6,
+        "reuse": 7,
+        "undecided": 0
+      },
+      "unparsed": {
+        "hits": 0,
+        "misses": 0
+      }
+    },
+    "MIXED": {
+      "requests": 153,
+      "served": 153,
+      "hits": {
+        "total": 0,
+        "TIER1_HIT": 0,
+        "TIER2_HIT": 0
+      },
+      "misses": 153,
+      "other_cache": {},
+      "hit_rate": {
+        "k": 0,
+        "n": 153,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.0245
+        ]
+      },
+      "a_prime": {
+        "k_prime": 0,
+        "E": 0,
+        "n": 0,
+        "entry_miss_unparsed": 0,
+        "judged": {
+          "k": 0,
+          "n": 0,
+          "rate": null,
+          "wilson95": null
+        },
+        "within_E": {
+          "judged": {
+            "k": 0,
+            "n": 0,
+            "rate": null,
+            "wilson95": null
+          },
+          "corrected": null,
+          "unclipped": null,
+          "interval": null,
+          "consistent": null,
+          "z": 2.394
+        },
+        "corrected": null,
+        "interval": null,
+        "consistent": null
+      },
+      "m08": {
+        "judged": {
+          "k": 0,
+          "n": 0,
+          "rate": null,
+          "wilson95": null
+        },
+        "corrected": null,
+        "unclipped": null,
+        "interval": null,
+        "consistent": null,
+        "z": 2.394,
+        "k": 0,
+        "n": 0,
+        "layers": {
+          "retrieval": 0,
+          "inherited": 0,
+          "reuse": 0,
+          "undecided": 0
+        }
+      },
+      "m20": {
+        "k": 56,
+        "n": 153,
+        "rate": 0.366,
+        "wilson95": [
+          0.2938,
+          0.4448
+        ]
+      },
+      "verdicts": {
+        "CORRECT": 97,
+        "INCORRECT": 56,
+        "UNPARSED": 0,
+        "none": 0
+      },
+      "layers": {
+        "retrieval": 13,
+        "generation": 43,
+        "inherited": 0,
+        "reuse": 0,
+        "undecided": 0
+      },
+      "unparsed": {
+        "hits": 0,
+        "misses": 0
+      }
+    },
+    "B-within-policy": {
+      "requests": 88,
+      "served": 88,
+      "hits": {
+        "total": 10,
+        "TIER1_HIT": 0,
+        "TIER2_HIT": 10
+      },
+      "misses": 78,
+      "other_cache": {},
+      "hit_rate": {
+        "k": 10,
+        "n": 88,
+        "rate": 0.1136,
+        "wilson95": [
+          0.0629,
+          0.1967
+        ]
+      },
+      "a_prime": {
+        "k_prime": 6,
+        "E": 7,
+        "n": 10,
+        "entry_miss_unparsed": 0,
+        "judged": {
+          "k": 6,
+          "n": 10,
+          "rate": 0.6,
+          "wilson95": [
+            0.3127,
+            0.8318
+          ]
+        },
+        "within_E": {
+          "judged": {
+            "k": 6,
+            "n": 7,
+            "rate": 0.8571,
+            "wilson95": [
+              0.4869,
+              0.9743
+            ]
+          },
+          "corrected": 1.0,
+          "unclipped": 1.192,
+          "interval": [
+            0.2115,
+            1.0
+          ],
+          "consistent": true,
+          "z": 2.394
+        },
+        "corrected": 0.7,
+        "interval": [
+          0.148,
+          0.7
+        ],
+        "consistent": true
+      },
+      "m08": {
+        "judged": {
+          "k": 9,
+          "n": 10,
+          "rate": 0.9,
+          "wilson95": [
+            0.5958,
+            0.9821
+          ]
+        },
+        "corrected": 1.0,
+        "unclipped": 1.2627,
+        "interval": [
+          0.3942,
+          1.0
+        ],
+        "consistent": true,
+        "z": 2.394,
+        "k": 9,
+        "n": 10,
+        "layers": {
+          "retrieval": 3,
+          "inherited": 2,
+          "reuse": 4,
+          "undecided": 0
+        }
+      },
+      "m20": {
+        "k": 30,
+        "n": 78,
+        "rate": 0.3846,
+        "wilson95": [
+          0.2845,
+          0.4956
+        ]
+      },
+      "verdicts": {
+        "CORRECT": 49,
+        "INCORRECT": 39,
+        "UNPARSED": 0,
+        "none": 0
+      },
+      "layers": {
+        "retrieval": 6,
+        "generation": 27,
+        "inherited": 2,
+        "reuse": 4,
+        "undecided": 0
+      },
+      "unparsed": {
+        "hits": 0,
+        "misses": 0
+      }
+    }
+  }
+}

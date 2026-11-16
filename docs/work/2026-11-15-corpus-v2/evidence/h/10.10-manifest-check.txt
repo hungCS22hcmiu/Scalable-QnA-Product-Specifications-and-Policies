@@ -1,0 +1,2 @@
+python3 experiments/scripts/run_manifest.py check --run-id "2026-11-16T20-16-46_cfg4_v2-smoke-explore" --repo "/Users/hung/Desktop/Sem1/thesis" --gateway-log "docs/work/2026-11-15-corpus-v2/evidence/private/gateway-v2.log"
+run-manifest-check: ok

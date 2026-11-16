@@ -1,0 +1,16 @@
+# done condition 8 (step 10.8), 2026-11-16 21:45-21:47 +0700, pressure 1 (green) before and after each; full logs in evidence/private/
+== DATASET_VERSION=v2 make ingest: exit 0
+split into 997 chunks
+indexed 302 docs, 997 chunks -> idx:corpus
+dataset epoch advanced to 5 (/Users/hung/Desktop/Sem1/thesis/data/dataset-epoch)
+== DATASET_VERSION=v2 make docmeta: exit 0
+cd rag && python3 -m rag.docmeta
+docmeta: 302 categories for 302 documents, 277 title vectors for 277 products, 0 stale keys removed
+docmeta: bound words per product: min 9, max 216, mean 78.3
+== DATASET_VERSION=v2 make corpus-index-check: exit 0
+[PASS] the index is the v2 corpus: 997 chunks; ids, texts, vectors and the embedding model's digest checked and compared with the record
+== DATASET_VERSION=v2 make seam-check: exit 0
+    --- PASS: TestSeam/L3 (0.02s)
+    --- PASS: TestSeam/shift (0.00s)
+PASS
+  PASS — texts aligned with chunk_ids on L1-L3, splice fired, shift rejected. Log: /var/folders/wk/wqg1xf3130g_tcp6099t3kjh0000gp/T/seam-check.r5enUFtlUp

@@ -334,23 +334,27 @@ If a batch's step fails, the batch stops there. The fix follows `execution.md`: 
 
 ## Phase 8 — The end-to-end run (`citable: no`)
 
-- [ ] 8.1 The replay.
+- [x] 8.1 The replay.
   - `make cache-reset`, then a pressure check.
   - In one shell: `RUN_ID=$(date +%Y-%m-%dT%H-%M-%S)_cfg4_v2-smoke-explore CONFIG_ID=4 MUTATION=off SUPPORT_GATE=off LANE_SIGMA_HI=0.20 REUSE_TAU=0.85 CACHE_CAPACITY=<the v2 validation capacity> SCOPE_ARM=off DATASET_VERSION=v2 make dev 2>&1 | tee E/private/gateway-v2.log`
   - In another: `DV make replay SPLIT=validation 2>&1 | tee E/private/replay-v2.log`.
   - Sample pressure each minute to `E/pressure-v2.log`, and stop the gateway with `kill -INT` on its binary.
   - Pass: every query is sent; 0 shed; no `THIS RUN IS INCOMPLETE`; the last `gateway:` line is
     `gateway: run ended cleanly`; pressure is never 4.
-- [ ] 8.2 The manifest.
+  - Result: RUN_ID `2026-11-16T20-16-46_cfg4_v2-smoke-explore`, 20:16:52-20:54:06; `cache-reset` first (corpus 997 keys intact), pressure 1 at start, 37 one-minute samples at 1, one at 2 (20:48), none at 4 (`E/pressure-v2.log`, `citable: no`); 1,385 of 1,385 sent (0 skipped), 860 MISS, 525 TIER2_HIT, 0 TIER1_HIT, 0 shed, 0 write-backs discarded; no `THIS RUN IS INCOMPLETE`; SIGINT on the gateway binary, last `gateway:` line is `run ended cleanly`; the rag.server and `make dev` ended with it, nothing left on :8080 or :50051; `gateway/` and `rag/src` clean; logs in `E/private/`.
+- [x] 8.2 The manifest.
   - Run: `DV make run-manifest RUN_ID=<run> GATEWAY_LOG=E/private/gateway-v2.log SPLIT=validation && DV make run-manifest-check RUN_ID=<run> GATEWAY_LOG=E/private/gateway-v2.log`
   - Pass: `admissible: true`, and the manifest's corpus is `v2` with `data/v2-freeze.json`'s digest.
-- [ ] 8.3 The judge (generator unloaded; pressure check first).
+  - Result: pressure 1 before `run-manifest` (both models loaded, `citable: no`); `run-manifest-check: ok` (exit 0, with the gateway log); `admissible: true` (rule_6, rule_10, rule_12, i9 all true), arms config 4 / mutation off / support_gate off / mixed_lane off / scope_arm off, `corpus.dataset_version` v2 and `snapshot_digest` `2d4cfd60…` equal to `data/v2-freeze.json`'s, workload `data/workload-v2-validation.json` K 1,385 and capacity 346, records 1,385 (860 MISS, 525 TIER2_HIT), `gateway.dirty` false at `6a9dee4`, manifest sha256 `67f96612…`.
+- [x] 8.3 The judge (generator unloaded; pressure check first).
   - Run: `DV make judge RUN_ID=<run>`
   - Pass: `judge/` is written, and its `reference_set_sha256` is the `v2` validation set's.
-- [ ] 8.4 The readers.
+  - Result: the generator was unloaded first (`ollama stop qwen3.5:2b-q4_K_M`, Ollama left running); pressure 1 at the start and 1 or 2 in all 28 readings, never 4 (`citable: no`); `judge-v1` exit 0, 20:55-21:28 (2,004 s wall), `judge/` written: 1,385 records and verdict keys, CORRECT 801, INCORRECT 584, UNPARSED 0, `rates_reportable` true; by cache MISS 860 and TIER2_HIT 525 all judged; layers retrieval 41, generation 311, inherited 146, reuse 86, undecided 0; re-judge of 30 keys, 0 flips; `reference_set_sha256` `7f2403b1…` equals `shasum -a 256 experiments/references/v2/validation/index.jsonl`; the judge log is in `E/private/judge-v2.log`.
+- [x] 8.4 The readers.
   - Run: `make point-metrics RUN_ID=<run> WORKLOAD=data/workload-v2-validation.json > E/point-v2.json`;
     `make reuse-oracle RUN_ID=<run> WORKLOAD=data/workload-v2-validation.json > E/oracle-v2.json`
   - Pass: `point_metrics` names the split `validation`; both joins are complete.
+  - Result: both exit 0 (no model; `citable: no`); `E/point-v2.json` names `workload.split` `validation` (`data/workload-v2-validation.json`), `join` 1,385 of 1,385, `admissible` true; hits 525 of 1,385 (0.3791), a′ judged 90 / 525 = 0.1714 (E 354, corrected 0.1331), M08 judged 241 / 525 = 0.4590, M20 343 / 860 = 0.3988; `E/oracle-v2.json` join 1,385 of 1,385, 0 not served, S 578, H 525, TP 452 (recall 0.782, precision 0.861), 126 false misses, 73 label false hits; both files hold counts only.
 
 ## Phase 9 — Records (design §3.7)
 
@@ -369,36 +373,51 @@ If a batch's step fails, the batch stops there. The fix follows `execution.md`: 
   - Result: status line v0.9, a pointer under the two-corpora box, §7's "Applies to `v1` only" now "`v1` and `v2`" (G1-G5 wording matches `E/gate-compare.txt`), and a new §8 (sizes, nine-leaf source table, selection, 13 policy documents, workload, gate and freeze, limitations); the six-row `v1` table is untouched and `pytest experiments/tests/test_build_pqa.py -q -k data_card` passes (2 passed).
 - [x] 9.3 `docs/contracts/interfaces.md`: v0.38, the §I `corpus` path (`data/{dataset_version}-freeze.json`).
   - Result: header and "Current version" now v0.38 (2026-11-16), the §I `corpus` row and the `workload` row (same freeze file) read `data/{dataset_version}-freeze.json`, and a v0.38 changelog row after v0.37; nothing else changed.
-- [ ] 9.4 Makefile: `DATASET_VERSION ?= v2`, plus any help line that names the default.
+- [x] 9.4 Makefile: `DATASET_VERSION ?= v2`, plus any help line that names the default.
   - Run: `make verify`
   - Pass: no FAIL.
-- [ ] 9.5 Entry 19 in `docs/preregistration.md` (append-only, its heading time from `date "+%Y-%m-%d %H:%M %z"`):
+  - Result (not ticked, stopped 2026-11-16 21:31): the Makefile edit is in place (`DATASET_VERSION ?= v2`, the `ingest` help line, and two comments); `make verify` exit 2 (`E/verify-g2.txt`): lint, go and 109 rag tests pass, experiments 1,665 passed and **1 failed**, `test_scope_contract.py::test_build_on_the_real_corpus_gives_every_document_a_category` (it asserts `v1`'s 164 documents, `docmeta.build()` reads `DATASET_VERSION` from the environment, which the Makefile exports, so it now sees `v2`'s 302); the same file passes 34 of 34 with `DATASET_VERSION=v1`; the test existed at `6b452ab` and is unedited; waiting for the main session.
+  - Result (main session, after Phase 17): ticked; `make verify` exit 0 with the `v2` default (`E/verify-p17.txt`).
+- [x] 9.5 Entry 19 in `docs/preregistration.md` (append-only, its heading time from `date "+%Y-%m-%d %H:%M %z"`):
   - the `v2` digest, `K` and capacity;
   - the sha256 of `point_metrics.py` and of any other entry-pinned file that changed;
   - the reason: "the split names of `v2`; counting unchanged".
   - Pass: every sha256 in it equals its file's current hash.
+  - Result (main session, 21:45 +0700): Entry 19 appended; its 4 file hashes (`v2-freeze.json` `721d1c49…`, `point_metrics.py` `16830081…`, both `v2` reference `index.jsonl`) equal the files, and the snapshot digest equals the freeze's; the only pinned file that changed since its entry is `point_metrics.py` (2 lines in `SPLIT_FILES`, Entry 9 pinned `ddc1ccca…`, equal to `6b452ab`'s); Entries 9–14 still hash to `entries-9-14.sha` (`5e6dc968…`).
 
 ## Phase 10 — Run every done condition (design §1, numbered the same)
 
-- [ ] 10.1 Done condition 1: `make verify`; `git diff --stat 6b452ab -- rag/tests experiments/tests gateway`
-- [ ] 10.2 Done condition 2: `make corpus-verify DATASET_VERSION=v1`; `shasum -a 256 -c E/v1-hashes.txt`
-- [ ] 10.3 Done condition 3: `E/containment.txt`; `data/pqa-manifest-v2.json` pins and parse rates.
-- [ ] 10.4 Done condition 4: `DV make policy-check`; `E/policy-read.md`, every finding closed.
-- [ ] 10.5 Done condition 5: `build_workload.py floors --dataset v2` exits 0; `DV make workload-verify`;
+- [x] 10.1 Done condition 1: `make verify`; `git diff --stat 6b452ab -- rag/tests experiments/tests gateway`
+  - Result: `make verify` exit 0, 109 rag + 1,667 experiments passed, 0 FAIL, 0 SKIPPED (`E/h/10.1-verify.txt`); against `6b452ab` the tests show 5 `A` and 1 new untracked file (`test_docmeta_v2.py`), no `M` (`E/h/10.1-testdiff.txt`).
+- [x] 10.2 Done condition 2: `make corpus-verify DATASET_VERSION=v1`; `shasum -a 256 -c E/v1-hashes.txt`
+  - Result: `corpus-verify` v1 PASS (167 files, 539 chunks); `v1-hashes.txt` 179 of 179 OK.
+- [x] 10.3 Done condition 3: `E/containment.txt`; `data/pqa-manifest-v2.json` pins and parse rates.
+  - Result: `E/containment.txt` 164 of 164 `v1` files equal in `data/v2`; 9 departments, 38 × 4 and 25 × 5 products; `DV make pqa-verify` exit 0, 15 sources and 15 interim files match `pqa-manifest-v2.json`; every leaf parses (lowest rate 0.99999).
+- [x] 10.4 Done condition 4: `DV make policy-check`; `E/policy-read.md`, every finding closed.
+  - Result: `DV make policy-check` exit 0, G5 PASS (7 families, 25 of 25 clean); `E/policy-read.md` findings closed in batch B.
+- [x] 10.5 Done condition 5: `build_workload.py floors --dataset v2` exits 0; `DV make workload-verify`;
   `data/workload-v2.json` holds 2,500–3,300 queries, each with a `product_id`; `E/v1-fields-diff.txt`;
   `E/bcross-reach.md`; `E/rules-commit.txt` against the first sheet's time.
-- [ ] 10.6 Done condition 6: `E/read-60.md`.
-- [ ] 10.7 Done condition 7: `E/gate-compare.txt`; `data/v2-freeze.json`.
-- [ ] 10.8 Done condition 8, in green only (pressure check first): `DV make ingest`; `DV make docmeta`;
+  - Result: `floors` exits 1 on exactly the three accepted lines (B-cross 26 / 29 < 50, reach 1 < 4, real wording 0.259 < 0.333; design Status line and §4) and on nothing else; `workload-verify` PASS; 2,759 queries, 0 without `product_id`; the evidence files as ticked in Phase 5.
+- [x] 10.6 Done condition 6: `E/read-60.md`.
+  - Result: `E/read-60.md`: 4 of 60 break; 3 dropped (`V2_READ_DROPS`), the `v1` lookalike kept and answered (§4).
+- [x] 10.7 Done condition 7: `E/gate-compare.txt`; `data/v2-freeze.json`.
+  - Result: `E/gate-compare.txt`: only `stage2_seconds` differs (246.4 / 248.7); `data/v2-freeze.json` holds the digests and K / capacity 2,759 / 690, 1,385 / 346, 1,374 / 344.
+- [x] 10.8 Done condition 8, in green only (pressure check first): `DV make ingest`; `DV make docmeta`;
   `DV make corpus-index-check`; `DV make seam-check`.
-- [ ] 10.9 Done condition 9: reference counts against `K`; `E/reuse.txt`; `DV make judge-gold-check`.
-- [ ] 10.10 Done condition 10: `DV make run-manifest-check RUN_ID=<run> GATEWAY_LOG=E/private/gateway-v2.log`;
+  - Result: 21:45–21:47, pressure 1 (green) before and after each; ingest 302 docs, 997 chunks, epoch 5; docmeta 302 categories, 277 title vectors; `corpus-index-check` PASS; `seam-check` PASS (`E/dc8.txt`).
+- [x] 10.9 Done condition 9: reference counts against `K`; `E/reuse.txt`; `DV make judge-gold-check`.
+  - Result: 1,385 and 1,374 references, equal to K; `E/reuse.txt` exit 0; `judge-gold-check` ok on both splits (`E/h/10.9-*`).
+- [x] 10.10 Done condition 10: `DV make run-manifest-check RUN_ID=<run> GATEWAY_LOG=E/private/gateway-v2.log`;
   `judge/summary.json`; `E/point-v2.json`; `E/oracle-v2.json`.
-- [ ] 10.11 Done condition 11: `make point-metrics RUN_ID=2026-11-01T21-17-56_cfg4_judgecost` → 0.1971;
+  - Result: `run-manifest-check: ok` for `2026-11-16T20-16-46_cfg4_v2-smoke-explore`; `judge/summary.json` 1,385 verdicts, 0 unparsed, the `v2` set's hash; `E/point-v2.json` and `E/oracle-v2.json` joins 1,385 / 1,385.
+- [x] 10.11 Done condition 11: `make point-metrics RUN_ID=2026-11-01T21-17-56_cfg4_judgecost` → 0.1971;
   `awk '/^## Entry 15/{exit} /^## Entry 9 /{p=1} p' docs/preregistration.md | shasum -a 256` equals
   `docs/work/2026-11-14-sweep-preregistration/evidence/entries-9-14.sha`; Entry 19 is present.
-- [ ] 10.12 Done condition 12: read ADR-035, the `v2` section of `data-card.md` and `interfaces.md` v0.38;
+  - Result: the bare command stops (the `v2` default reaches `WORKLOAD`; §4); `DATASET_VERSION=v1 make point-metrics RUN_ID=2026-11-01T21-17-56_cfg4_judgecost` gives 22 / 80 / 94 → 0.1971 (`E/h/10.11-point-golden-v1.txt`); Entries 9–14 hash equal; Entry 19 present.
+- [x] 10.12 Done condition 12: read ADR-035, the `v2` section of `data-card.md` and `interfaces.md` v0.38;
   `pytest experiments/tests/test_build_pqa.py -q -k data_card` passes.
+  - Result: the main session's targeted read: the counts, digests and floors in ADR-035 and `data-card.md` §8 match the evidence, no machine name, `interfaces.md` v0.38 §I reads `data/{dataset_version}-freeze.json`; data-card tests 2 passed. The author's own read of ADR-035 is still due before `/done`.
 
 ## Phase 11 — Replace the two departments that failed the terms step (3.1; the author, 2026-11-15)
 
@@ -547,3 +566,22 @@ and the Makefile (`corpus_gate.GIT_PATHS`): write no file there. `v1`'s trail to
   - Result: pressure 1, no model loaded; 0 of 2,759 qa_ids unmapped, 1,678 spans, all located (sha256 `51c9e073…`); 488 probes, 488 flags (sha256 `f9fc195e…`): 124 share a chunk, 132 disjoint, 232 `null` and all 232 are policy-cell probes (policy-condition 120, policy-region 72, policy-kind 24, condition-department 16: no span by design, as in `v1`); `E/probe-checks-v2.md` is counts only.
 - [x] 16.3 Then 6.5 and 6.6 as written (pressure check before 6.6), and tick them.
   - Result: 6.5 and 6.6 ticked above; the tree stayed clean for `rag/src`, `experiments/scripts` and the Makefile at `8cc631b`; all new code is under `E/scripts/`; `data/v2-freeze.json` is untracked, for the author to commit.
+
+## Phase 17 — The test recipes stay on `v1` (design §4, step 9.4 failed; 2026-11-16)
+
+The main session; no model.
+
+- [x] 17.1 Makefile `test`: `DATASET_VERSION=v1` as a prefix on the rag and the experiments pytest lines, with a one-line
+  comment (the suites are `v1`'s, ADR-035; a `v2` test names its path). The default and the export stay as 9.4 left them.
+  - Result: both pytest lines prefixed `DATASET_VERSION=v1`, with the comment; `DATASET_VERSION ?= v2` and the export unchanged.
+- [x] 17.2 New test `experiments/tests/test_docmeta_v2.py`: `docmeta.build(corpus_dir=data/v2)` gives 302 rows, 277
+  products, every category set (the `v2` twin of the `v1` test, with its path given).
+  - Result: `test_docmeta_v2.py` added (1 test); passes under `DATASET_VERSION=v1` and `v2`.
+- [x] 17.3 The checks.
+  - Run: `make verify`; `make verify DATASET_VERSION=v2`; `make -n test | grep pytest`;
+    `make -p -n help | grep '^DATASET_VERSION'`; `DATASET_VERSION=v2 pytest experiments/tests/test_scope_contract.py -q`;
+    `git diff --name-status 6b452ab -- experiments/tests rag/tests`
+  - Pass: both `verify` runs exit 0 with no FAIL or SKIPPED; both pytest lines show `DATASET_VERSION=v1`; the default
+    is `v2`; the `v1` test still fails under a `v2` environment (it still guards `v1`); the diff lists `A` lines only.
+    Then tick 9.4.
+  - Result: `make verify` exit 0 and `make verify DATASET_VERSION=v2` exit 0, each 109 rag + 1,667 experiments passed, 0 FAIL, 0 SKIPPED (`E/verify-p17.txt`, `E/verify-p17-v2.txt`); `make -n test` shows `DATASET_VERSION=v1` on both pytest lines; the default reads `DATASET_VERSION = v2`; under `DATASET_VERSION=v2` the `v1` test still fails (1 failed, 33 passed), so it still guards `v1`; the diff against `6b452ab` lists 5 `A` lines, and the new test is untracked until the commit.
