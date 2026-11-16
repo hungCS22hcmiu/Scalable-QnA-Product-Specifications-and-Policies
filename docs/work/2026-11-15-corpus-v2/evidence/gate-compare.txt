@@ -1,0 +1,49 @@
+# v2 gate, run 1 against run 2 (plan step 6.4). Counts and digests only.
+
+## Whole reports, every field compared
+fields that differ: 1
+  /stage2_seconds: run1 246.4 | run2 248.7
+
+## Counts and digests
+  dataset: run1 v2 | run2 v2 | equal
+  workload: run1 data/workload-v2.json | run2 data/workload-v2.json | equal
+  passed: run1 True | run2 True | equal
+  snapshot_digest: run1 2d4cfd604a14ab89e347b8a9510874a546bbe1dde22dfe72f13991316e6fdbf0 | run2 2d4cfd604a14ab89e347b8a9510874a546bbe1dde22dfe72f13991316e6fdbf0 | equal
+  files (count): run1 305 | run2 305 | equal
+  files (list equal): run1 True | run2 True | equal
+  chunk_count: run1 997 | run2 997 | equal
+  chunk_digest: run1 1f57f6485f79c52888d662ead94119ba5f36c307e4f1d84485be9c5a1c17b12b | run2 1f57f6485f79c52888d662ead94119ba5f36c307e4f1d84485be9c5a1c17b12b | equal
+  stored_vector_digest: run1 369b7a29f60925630f7302e1ff30db12e21422b080407e5d92b2abb27f261b91 | run2 369b7a29f60925630f7302e1ff30db12e21422b080407e5d92b2abb27f261b91 | equal
+  embedding.digest: run1 0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f | run2 0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f | equal
+  embedding.ollama_version: run1 0.33.2 | run2 0.33.2 | equal
+  git.commit: run1 8cc631b6112ca833d23efa7eb19f67004a63fec2 | run2 8cc631b6112ca833d23efa7eb19f67004a63fec2 | equal
+  git.tree_clean: run1 True | run2 True | equal
+  query vectors differing from file: run1 0 | run2 0 | equal
+  pressure readings not green: run1 0 | run2 0 | equal
+  pressure readings (count): run1 113 | run2 113 | equal
+  stage2_seconds (not a count; differs by nature): run1 246.4 | run2 248.7 | DIFFERENT
+
+## Retrieval exports (sha256)
+  retrieval-validation.json: run1 97e8aa5e1c5c23a704fdd904528f818928dab52405872dcc33e13e8e14650559 | run2 97e8aa5e1c5c23a704fdd904528f818928dab52405872dcc33e13e8e14650559 | equal
+  retrieval-test.json: run1 80ad25508752b24f23bfeeaf340310f4286a3fa55b30805291a6a8c76f020326 | run2 80ad25508752b24f23bfeeaf340310f4286a3fa55b30805291a6a8c76f020326 | equal
+
+## Criteria (run 1 | run 2)
+  PASS | PASS | G3  Tier-1 collisions: 0 colliding group(s), 0 benign duplicate group(s) over 2759 distinct (normalized query, product_id) partitions
+  PASS | PASS | G4  doc-id kind prefix: 302/302 doc_ids carry a kind prefix
+  PASS | PASS | G5  condition-splitting (declared axes, lexical): 7 families split, 25/25 policy documents clean; the author's read of every document is the other half of G5
+  PASS | PASS | W   workload shape (stratum, split, cluster, one Tier-1 form): 2759 records · validation=1385 test=1374 · 1209 clusters · 488 probes · 0 problem(s)
+  PASS | PASS | S   split files (found by name, re-derived from the whole file): workload-v2-validation.json, workload-v2-test.json match the whole file
+  PASS | PASS | G1  high-similarity / low-overlap pairs (within split): 69 pair(s) with sim >= 0.85 and J <= 0.2 (need >= 50)
+  PASS | PASS | G2  within-product traps exist (validation): B-within=11  B-cross=29  ratio=0.38  unlabelled=0
+  PASS | PASS | G2  within-product traps exist (test): B-within=5  B-cross=24  ratio=0.21  unlabelled=0
+
+## Statistics that carry counts (run 1 equals run 2 unless listed above)
+  g1_pairs_within_split: {"validation": 40, "test": 29}
+  g1_pairs_across_splits: 26
+  b_within: {"validation": 11, "test": 5}
+  b_cross: {"validation": 29, "test": 24}
+  b_unlabelled: {"validation": 0, "test": 0}
+  strata: {"validation": {"A": 828, "B-cross": 26, "B-within": 212, "C": 166, "D": 153}, "test": {"A": 831, "B-cross": 29, "B-within": 221, "C": 151, "D": 142}}
+  trap_fraction: {"validation": 0.16750902527075812, "test": 0.17903930131004367, "whole": 0.17325117796303008}
+  run_files: {"whole": {"path": "data/workload-v2.json", "k_distinct_queries": 2759, "cache_capacity": 690}, "validation": {"path": "data/workload-v2-validation.json", "k_distinct_queries": 1385, "cache_capacity": 346}, "test": {"path": "data/workload-v2-test.json", "k_distinct_queries": 1374, "cache_capacity": 344}}
+  g5_split_families: 7

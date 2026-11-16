@@ -1,0 +1,391 @@
+{
+  "freeze_version": 1,
+  "dataset_version": "v2",
+  "frozen_on": "2026-11-16",
+  "git_commit": "8cc631b6112ca833d23efa7eb19f67004a63fec2",
+  "snapshot_digest": "2d4cfd604a14ab89e347b8a9510874a546bbe1dde22dfe72f13991316e6fdbf0",
+  "file_count": 305,
+  "chunk_digest": "1f57f6485f79c52888d662ead94119ba5f36c307e4f1d84485be9c5a1c17b12b",
+  "chunk_count": 997,
+  "stored_vector_digest": "369b7a29f60925630f7302e1ff30db12e21422b080407e5d92b2abb27f261b91",
+  "splitter": {
+    "chunk_size": 256,
+    "chunk_overlap": 40
+  },
+  "embedding": {
+    "tag": "nomic-embed-text",
+    "digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+    "ollama_version": "0.33.2"
+  },
+  "retrieval": {
+    "top_k": 5,
+    "index": "FLAT",
+    "metric": "COSINE",
+    "dim": 768,
+    "data_type": "FLOAT32"
+  },
+  "packages": {
+    "llama-index-core": "0.14.23",
+    "tiktoken": "0.13.0",
+    "nltk": "3.10.3",
+    "llama-index-vector-stores-redis": "0.8.0",
+    "redisvl": "0.4.1"
+  },
+  "workload_manifest_sha256": "247c4d033933c3c89ac2ffdf69239560d84d6e680e68d83bf199c499d8ba8b71",
+  "probe_flags_sha256": "f9fc195e156831c2b3878f04d7d5dc5e47d8daa592bc62ba9cdd98f58c6612f7",
+  "run_files": {
+    "whole": {
+      "k_distinct_queries": 2759,
+      "cache_capacity": 690
+    },
+    "validation": {
+      "k_distinct_queries": 1385,
+      "cache_capacity": 346
+    },
+    "test": {
+      "k_distinct_queries": 1374,
+      "cache_capacity": 344
+    }
+  },
+  "criteria": [
+    {
+      "name": "G3  Tier-1 collisions",
+      "passed": true,
+      "summary": "0 colliding group(s), 0 benign duplicate group(s) over 2759 distinct (normalized query, product_id) partitions"
+    },
+    {
+      "name": "G4  doc-id kind prefix",
+      "passed": true,
+      "summary": "302/302 doc_ids carry a kind prefix"
+    },
+    {
+      "name": "G5  condition-splitting (declared axes, lexical)",
+      "passed": true,
+      "summary": "7 families split, 25/25 policy documents clean; the author's read of every document is the other half of G5"
+    },
+    {
+      "name": "W   workload shape (stratum, split, cluster, one Tier-1 form)",
+      "passed": true,
+      "summary": "2759 records \u00b7 validation=1385 test=1374 \u00b7 1209 clusters \u00b7 488 probes \u00b7 0 problem(s)"
+    },
+    {
+      "name": "S   split files (found by name, re-derived from the whole file)",
+      "passed": true,
+      "summary": "workload-v2-validation.json, workload-v2-test.json match the whole file"
+    },
+    {
+      "name": "G1  high-similarity / low-overlap pairs (within split)",
+      "passed": true,
+      "summary": "69 pair(s) with sim >= 0.85 and J <= 0.2 (need >= 50)"
+    },
+    {
+      "name": "G2  within-product traps exist (validation)",
+      "passed": true,
+      "summary": "B-within=11  B-cross=29  ratio=0.38  unlabelled=0"
+    },
+    {
+      "name": "G2  within-product traps exist (test)",
+      "passed": true,
+      "summary": "B-within=5  B-cross=24  ratio=0.21  unlabelled=0"
+    }
+  ],
+  "known_failures": [],
+  "grounding": {
+    "ungrounded": 0,
+    "own_chunk_missing": 0
+  },
+  "pair_breakdown": {
+    "g1": {
+      "validation": {
+        "pair_of": {
+          "same_docs": 0,
+          "different_docs": 2
+        },
+        "same_cluster": {
+          "same_docs": 0,
+          "different_docs": 0
+        },
+        "other": {
+          "same_docs": 6,
+          "different_docs": 32
+        }
+      },
+      "test": {
+        "pair_of": {
+          "same_docs": 0,
+          "different_docs": 3
+        },
+        "same_cluster": {
+          "same_docs": 4,
+          "different_docs": 0
+        },
+        "other": {
+          "same_docs": 0,
+          "different_docs": 22
+        }
+      }
+    },
+    "g2": {
+      "validation": {
+        "pair_of": {
+          "same_docs": 0,
+          "different_docs": 1
+        },
+        "same_cluster": {
+          "same_docs": 0,
+          "different_docs": 0
+        },
+        "other": {
+          "same_docs": 6,
+          "different_docs": 4
+        }
+      },
+      "test": {
+        "pair_of": {
+          "same_docs": 0,
+          "different_docs": 2
+        },
+        "same_cluster": {
+          "same_docs": 0,
+          "different_docs": 0
+        },
+        "other": {
+          "same_docs": 0,
+          "different_docs": 3
+        }
+      }
+    }
+  },
+  "statistics": {
+    "g1_pairs_within_split": {
+      "validation": 40,
+      "test": 29
+    },
+    "g1_pairs_across_splits": 26,
+    "reachable_traps": {
+      "validation": {
+        "condition-department": {
+          "records": 16,
+          "reachable": 16,
+          "pairs": 8,
+          "pairs_reachable": 8
+        },
+        "name-swap": {
+          "records": 20,
+          "reachable": 1,
+          "pairs": 20,
+          "pairs_reachable": 1
+        },
+        "natural": {
+          "records": 12,
+          "reachable": 10,
+          "pairs": 6,
+          "pairs_reachable": 5
+        },
+        "policy-condition": {
+          "records": 40,
+          "reachable": 40,
+          "pairs": 20,
+          "pairs_reachable": 20
+        },
+        "policy-kind": {
+          "records": 12,
+          "reachable": 0,
+          "pairs": 12,
+          "pairs_reachable": 0
+        },
+        "policy-region": {
+          "records": 36,
+          "reachable": 36,
+          "pairs": 36,
+          "pairs_reachable": 36
+        },
+        "spec-attribute": {
+          "records": 96,
+          "reachable": 21,
+          "pairs": 96,
+          "pairs_reachable": 21
+        },
+        "all": {
+          "records": 232,
+          "reachable": 124,
+          "pairs": 198,
+          "pairs_reachable": 91
+        }
+      },
+      "test": {
+        "name-swap": {
+          "records": 25,
+          "reachable": 1,
+          "pairs": 25,
+          "pairs_reachable": 1
+        },
+        "natural": {
+          "records": 14,
+          "reachable": 8,
+          "pairs": 7,
+          "pairs_reachable": 4
+        },
+        "policy-condition": {
+          "records": 80,
+          "reachable": 80,
+          "pairs": 40,
+          "pairs_reachable": 40
+        },
+        "policy-kind": {
+          "records": 12,
+          "reachable": 1,
+          "pairs": 12,
+          "pairs_reachable": 1
+        },
+        "policy-region": {
+          "records": 36,
+          "reachable": 36,
+          "pairs": 36,
+          "pairs_reachable": 36
+        },
+        "spec-attribute": {
+          "records": 79,
+          "reachable": 20,
+          "pairs": 79,
+          "pairs_reachable": 20
+        },
+        "all": {
+          "records": 246,
+          "reachable": 146,
+          "pairs": 199,
+          "pairs_reachable": 102
+        }
+      },
+      "whole": {
+        "condition-department": {
+          "records": 16,
+          "reachable": 16,
+          "pairs": 8,
+          "pairs_reachable": 8
+        },
+        "name-swap": {
+          "records": 45,
+          "reachable": 2,
+          "pairs": 45,
+          "pairs_reachable": 2
+        },
+        "natural": {
+          "records": 26,
+          "reachable": 18,
+          "pairs": 13,
+          "pairs_reachable": 9
+        },
+        "policy-condition": {
+          "records": 120,
+          "reachable": 120,
+          "pairs": 60,
+          "pairs_reachable": 60
+        },
+        "policy-kind": {
+          "records": 24,
+          "reachable": 1,
+          "pairs": 24,
+          "pairs_reachable": 1
+        },
+        "policy-region": {
+          "records": 72,
+          "reachable": 72,
+          "pairs": 72,
+          "pairs_reachable": 72
+        },
+        "spec-attribute": {
+          "records": 175,
+          "reachable": 41,
+          "pairs": 175,
+          "pairs_reachable": 41
+        },
+        "all": {
+          "records": 478,
+          "reachable": 270,
+          "pairs": 397,
+          "pairs_reachable": 193
+        }
+      }
+    },
+    "b_within": {
+      "validation": 11,
+      "test": 5
+    },
+    "b_cross": {
+      "validation": 29,
+      "test": 24
+    },
+    "b_unlabelled": {
+      "validation": 0,
+      "test": 0
+    },
+    "unscoped": {
+      "validation": {
+        "g1_pairs": 15,
+        "b_within": 15
+      },
+      "test": {
+        "g1_pairs": 39,
+        "b_within": 34
+      }
+    },
+    "benign_duplicate_groups": 0,
+    "high_sim_pairs": 3526,
+    "overlap_mean": 0.8870688490938066,
+    "overlap_variance": 0.05564338076619492,
+    "strata": {
+      "validation": {
+        "A": 828,
+        "B-cross": 26,
+        "B-within": 212,
+        "C": 166,
+        "D": 153
+      },
+      "test": {
+        "A": 831,
+        "B-cross": 29,
+        "B-within": 221,
+        "C": 151,
+        "D": 142
+      }
+    },
+    "trap_fraction": {
+      "validation": 0.16750902527075812,
+      "test": 0.17903930131004367,
+      "whole": 0.17325117796303008
+    },
+    "g5_split_families": 7,
+    "g5_offending_documents": 0,
+    "low_overlap_pairs": 95,
+    "s5": {
+      "validation": false,
+      "test": false
+    }
+  },
+  "gate_run": {
+    "run1": {
+      "stage2_seconds": 246.4,
+      "memory_readings": 113,
+      "memory_max": 1,
+      "query_vectors_vs_file": {
+        "compared": 2759,
+        "missing": 0,
+        "differing": 0,
+        "max_abs_diff": 0.0
+      }
+    },
+    "run2": {
+      "stage2_seconds": 248.7,
+      "memory_readings": 113,
+      "memory_max": 1,
+      "query_vectors_vs_file": {
+        "compared": 2759,
+        "missing": 0,
+        "differing": 0,
+        "max_abs_diff": 0.0
+      }
+    },
+    "comparison": []
+  }
+}

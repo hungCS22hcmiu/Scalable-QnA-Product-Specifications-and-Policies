@@ -471,3 +471,25 @@ The fourth is a lookalike that changed more than a few words (R5).
 - **No measured number is wrong.** A or C is set by measured cosine to the cluster (`stratum_of`), not by the kind
   `far`, so a close "far" paraphrase lands in A. The sample's rate, 3 of 12 far-kind rows, is reported in ADR-035
   as an estimate for the rest, not fixed.
+
+**Step 6.5 refused (2026-11-16; a design gap, decided by the main session under the delegation).** The gate passed
+twice with equal reports (G1 69 pairs against 50; G2–G5, W, S pass; 997 chunks), but `corpus-freeze` refused: it
+needs `data/v2-draft/gate/probe-flags.json` (U12 (b), per probe whether its and its partner's evidence spans share a
+chunk), and pins its sha256 for `corpus-verify`. §3.7 missed it. `v1`'s file came from item 3.6's trail tools
+(`docs/work/2026-10-22-corpus-freeze/tools/evidence_spans.py`, `probe_checks.py`), which are hard-wired to `v1`
+(paths, and `records_to_nodes(records, "v1")` for the chunk ids). Nothing else reads the flags: they are a recorded
+measurement, not a gate. *Fix:* copies of the two tools in this trail's `evidence/scripts/` with `--dataset v1|v2`,
+`v1`'s trail left as it is. *Golden:* the copy run with `--dataset v1` on `v1`'s inputs must write a flag file whose
+sha256 equals `data/v1-freeze.json`'s `probe_flags_sha256` (`0e6745e3…`). Plan Phase 16.
+
+**The references ran in yellow (7.1–7.2; accepted by the author, 2026-11-16).** §3.7 says "green pressure" for the
+writer; plan steps 7.1 and 7.2 say `citable: no`, and the main session followed the plan. Pressure was 1 at the start
+of 7.1 and 2 from 16:13 (`E/pressure-refs.log`, one reading a minute; the plan's Result lines). The writer's
+output does not depend on pressure: temperature 0, seed 20261101, the pinned weights. Sign of it: 9 of the 16 R10
+rows, written again because their question changed, came out byte for byte equal to `v1`'s text (`E/reuse.txt`).
+The references are kept; no re-write in green. A timing number from these steps is never cited.
+
+**§2 says the judge reads the freeze file; it does not (found in batch G1, 2026-11-16).** `judge.py` takes the
+dataset version from the run manifest. `run_manifest.py` writes the `corpus` block from
+`data/{dataset_version}-freeze.json`, and `run_manifest check` refuses a digest that is not that file's.
+`interfaces.md` v0.38 says this. §2 is not edited; no code changes.

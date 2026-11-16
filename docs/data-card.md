@@ -1,6 +1,6 @@
 # Data Card
 
-**Status:** v0.8 — sources chosen (ADR-002), **products selected (ADR-011, item 3.2)**, **policy documents written (ADR-012, item 3.3)**, **workload built as a draft (item 3.4, ADR-013)**, corpus **frozen 2026-10-23 with G1 recorded as failed** (item 3.6, ADR-014, ADR-015; §7) · **Created:** 2026-07-23 · **Revised:** 2026-10-23
+**Status:** v0.9 — sources chosen (ADR-002), **products selected (ADR-011, item 3.2)**, **policy documents written (ADR-012, item 3.3)**, **workload built as a draft (item 3.4, ADR-013)**, corpus `v1` **frozen 2026-10-23 with G1 recorded as failed** (item 3.6, ADR-014, ADR-015; §7); **`v2` frozen 2026-11-16 with G1 passing and three workload floors missed and accepted** (item 6.0b, ADR-035; §8) · **Created:** 2026-07-23 · **Revised:** 2026-11-16
 **Companion to:** `Final_Proposal.md` (§9.3 datasets), `contracts/interfaces.md` (§C chunk-IDs, §D Tier-1 key), `decisions.md` (inherited state and every decision from 2026-09-22 on).
 
 **Purpose.** Document provenance, licensing, schema, and versioning for every data artifact the study consumes or produces, so results are reproducible and the open-source deliverable (proposal §13) is legally clean. Items marked **`TODO(W8)`** are filled when the corpus is frozen.
@@ -15,6 +15,8 @@
 > | **`v1`** | W8 | ~150 products, **≥3 categories**, per-category policies | The **frozen experimental corpus**. Hashed, versioned, and gated by §7 |
 >
 > Both use the **same frozen embedding model and chunking config** (the frozen embedding model/the frozen chunking, frozen W5), so `v1` is a content expansion rather than a re-chunk. Any number in the pre-thesis report that comes from `dev-v0` must be labelled preliminary and non-authoritative.
+
+> **`v2` (2026-11-16, ADR-035)** holds all of `v1` and adds five departments. It is the corpus of every later run; `v1` stays frozen and unchanged. §1 to §7 and Schemas describe `v1`. **§8 says what `v2` adds or changes.**
 
 > **Sizes cut by the scope reduction (2026-08-09).** Product subset 500–2,000 → **~150**; policy corpus 5–10 → **8** documents (raised to **~13** by ADR-002, because opposing conditions live in separate documents); the reuse-safety training set is replaced by a smaller **judged evaluation set** (no training, so no splits). A small clean corpus beats a large messy one, and W8 is a hard timebox.
 
@@ -259,7 +261,7 @@ The product record and the question pool are fixed by item 3.2, the policy docum
 
 C1 can only produce a signal where queries are **similar but ground differently**. The reduced corpus risks removing the phenomenon it studies: if every policy question retrieves the same few chunks, overlap ≈ 1 everywhere and the rule can never change a decision. This gate catches that *before* the snapshot is hashed, when the corpus can still be fixed.
 
-**Applies to `v1` only** — `dev-v0` is not gated, because nothing is measured on it.
+**Applies to `v1` and `v2`** — `dev-v0` is not gated, because nothing is measured on it. The `v2` result is in §8.
 
 **Procedure (~30 lines, W8):** embed all workload queries with the frozen embedding model; compute pairwise similarity; retrieve top-k for each; then count pairs satisfying **`sim ≥ 0.85` AND `J ≤ 0.2`**.
 
@@ -356,6 +358,132 @@ The check is structural — it reads the corpus files, needs no ingested index, 
 - **Per-stratum counts and trap fraction.** Validation: A 371, B-within 124, B-cross 11, C 83, D 33; trap fraction 0.207. Test: A 390, B-within 148, B-cross 11, C 67, D 36; trap fraction 0.238. Whole file: 0.223 (the trap fraction counts probes other than `name-swap-same`; the reachable fraction is lower, 0.143).
 - **`K` and cache capacity (frozen 2026-10-23):** validation `K` = 622 → capacity **156**; test `K` = 652 → capacity **163**; the whole file's `K` = 1,274 (capacity 318) is a gate figure, not a run's. ⚠️ **Cache capacity derives from this**: `cache_capacity = round(0.25 × K)` of the file the run uses. Record `K` and the derived capacity for each file here and in every run manifest.
 - **The freeze record** is `data/v1-freeze.json` (tracked; digests, counts and statistics only). Snapshot digest `a5708fefa62cec0aef5505e9e5242bc04bf351fd02a2efb5da54a98f211bb2e4` over 167 files (164 corpus files and 3 workload files); chunk digest `6eea223881617d5d3d98c116d338d1c3f90292a9cc0e669a884ad1c8c91b9bb3` over 539 chunks; stored-vector digest `1eb483043ac055d1b418177a57cc3104ecedbfac61fe7790a104aa1a6b7e23a4`; embedding model `nomic-embed-text` digest `0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f`, Ollama 0.33.2; retrieval FLAT / COSINE / 768 / `top_k` 5; splitter 256 / 40. `make corpus-verify` and `make corpus-index-check` check them.
+
+## 8. `v2` — the second corpus (item 6.0b, ADR-035)
+
+`v2` holds `v1`'s files unchanged and adds five departments. It is the corpus and workload of every later run. `v1` stays frozen, and no `v2` number pools with a `v1` number. This section lists what `v2` adds or changes; anything it does not mention is as in `v1`. It holds counts and hashes only: no Amazon-PQA text.
+
+| | `v1` | `v2` |
+| :--- | ---: | ---: |
+| Departments | 4 | 9 |
+| Products | 152 | 277 |
+| Policy documents | 12 | 25 |
+| Corpus files | 164 | 302 |
+| Chunks | 539 | 997 |
+| Workload queries | 1,274 | 2,759 |
+| `K` → capacity, validation | 622 → 156 | 1,385 → 346 |
+| `K` → capacity, test | 652 → 163 | 1,374 → 344 |
+| Snapshot digest | `a5708fef…` | `2d4cfd60…` |
+
+### Sources (the `v2` table)
+
+The five new departments draw on nine more Amazon-PQA leaf files, fetched on 2026-11-15 by `make pqa-fetch DATASET_VERSION=v2` (the same fetcher, with resume and byte ranges). Each size equals the bucket's Content-Length. Each file is pinned by size and sha256 in `build_pqa.V2_NEW_LEAVES`, and its parse counts come from a separate counting script, so the builder's Stop 3 compares two implementations. `v1`'s six leaves are the table in §1, unchanged. The licence posture and the citation (Rozen et al., NAACL-HLT 2021) are the same as in §1.
+
+| Leaf | Department | Bytes | sha256 | Records | Products |
+| :--- | :--- | ---: | :--- | ---: | ---: |
+| `slr_camera_lenses` | cameras | 88,400,141 | `aa1edd383c9c59c275e99fe71039db839380defc1132ef6e62240cd5974efce6` | 60,590 | 2,734 |
+| `sports_&_action_video_cameras` | cameras | 144,038,367 | `76450d29e05732eba21183850e4c85778c3e0c5a89807916f2edc41170ba4483` | 63,094 | 2,536 |
+| `mattresses` | mattresses | 152,793,447 | `9959b58046529bfcbfa05076f735f474409a5dc34b754914cccf4b3731c80fdf` | 81,087 | 6,567 |
+| `bed_frames` | mattresses | 77,113,272 | `e584dd1f564fe5a9c24e0e05c3a612cf363658103081aae44a90421a55b39e6d` | 50,557 | 4,669 |
+| `consoles` | gaming | 77,977,101 | `7a5e6135aadf5a27d59ae87f5dc96fdb9fac56889370f71afc3c16411b4fa8f9` | 60,727 | 1,402 |
+| `games` | gaming | 241,697,772 | `9e6469f3ff5850925f811a5fe42c8d27955abe00c948c3d7d05fcda7e9ac1d97` | 190,362 | 25,093 |
+| `tablets` | tablets | 367,319,312 | `7c4d052d12e6acdbd260bbbf0ead3a7ac2fdaa76815ac509c113209edf1677ce` | 245,542 | 6,840 |
+| `monitors` | monitors | 281,321,641 | `43cb2ddce8abe6a09f1e73474b5db12f3fa629effc1baaa7abd9d0032268ba9a` | 170,528 | 6,246 |
+| `video_projectors` | monitors | 243,675,719 | `4822926966308448ffe81dcb60ef7a8f585d0c43b8c37d381c111911d7eb03a0` | 106,685 | 4,633 |
+
+Four records were skipped in all (`games` 1, `tablets` 2, `monitors` 1). The pins are in `data/pqa-manifest-v2.json` (sha256 `117e9045…`), which holds all 15 leaves; its six `v1` entries equal `v1`'s byte for byte.
+
+### Departments and the draw
+
+- **The nine candidates** were listed in a fixed order before any probe: wearables, cameras, mattresses, printers, gaming, apparel, tablets, home-security, monitors. A department passes when its leaves hold at least 25 products that ADR-011's rule (unchanged) calls eligible, **and** a primary source exists for both its return term and its warranty term. Five passed (below).
+  - `printers` failed the first test: 18 eligible.
+  - `wearables`, `apparel` and `home-security` passed it and failed the second: their makers publish no warranty page.
+  - The candidates ran out, so `v2` has **9 departments, not the 10 planned** (the author, 2026-11-15).
+- **The draw** is ADR-011's. The four `v1` departments keep their 38 products each, drawn as before (seed `v1-item-3.2:`). Each new department has 25 products, ranked by `sha256("v2-item-6.0b:" + asin)`: 13 from its first leaf and 12 from its second (tablets: 25 from its one leaf). No leaf was short, so no fallback was used. The selection record is `data/pqa-selection-v2.json` (sha256 `a83c1726…`). The question pool of the 277 products has 8,662 questions (`v1`: 4,706).
+
+| Department | Leaf | Eligible | Drawn |
+| :--- | :--- | ---: | ---: |
+| cameras | `slr_camera_lenses` | 28 | 13 |
+| cameras | `sports_&_action_video_cameras` | 18 | 12 |
+| mattresses | `mattresses` | 18 | 13 |
+| mattresses | `bed_frames` | 18 | 12 |
+| gaming | `consoles` | 40 | 13 |
+| gaming | `games` | 241 | 12 |
+| tablets | `tablets` | 60 | 25 |
+| monitors | `monitors` | 77 | 13 |
+| monitors | `video_projectors` | 29 | 12 |
+
+- ⚠️ **Breadth.** Seven of the nine departments are consumer electronics (all but furniture and mattresses), and four of them (cameras, gaming, tablets, monitors) share one return term, 15 days (Best Buy). The author accepted this (2026-11-15): the policy namespace is the policy document, so a shared term makes no cross-department hit, and changing a retailer after the terms were seen would choose a source for its number.
+- ⚠️ **The `monitors` leaf mixes computer monitors and baby monitors** (8 and 5 of the 13 drawn). ADR-011's rule does not see the difference.
+
+### Policy corpus (`v2`)
+
+`data/policies-v2/` (tracked) holds `v1`'s 12 documents byte for byte and 13 new ones: 5 returns and 8 warranties, 572 to 710 words and 4 chunks each. They are written by `v1`'s rules W1–W9 from a term table only (`docs/work/2026-11-15-corpus-v2/evidence/terms-v2.md`: the URL, the fetch date and the stating line of each term). The schema and the condition axes are as in §2.
+
+| `doc_id` | `condition` | `terms` | Source |
+| :--- | :--- | :--- | :--- |
+| `policy-return-cameras` | — | 15 days | Best Buy |
+| `policy-return-gaming` | — | 15 days | Best Buy |
+| `policy-return-tablets` | — | 15 days | Best Buy |
+| `policy-return-monitors` | — | 15 days | Best Buy |
+| `policy-return-mattresses` | — | 90 days | Target |
+| `policy-warranty-cameras` | — | 1 year | Vivitar |
+| `policy-warranty-tablets` | — | 1 year | Microsoft |
+| `policy-warranty-mattresses-domestic` | region = domestic | 10 years | Zoma |
+| `policy-warranty-mattresses-international` | region = international | not covered | Zoma |
+| `policy-warranty-gaming-domestic` | region = domestic | 12 months | Nintendo |
+| `policy-warranty-gaming-international` | region = international | not covered | Nintendo |
+| `policy-warranty-monitors-domestic` | region = domestic | 1 year | Acer ⚠️ |
+| `policy-warranty-monitors-international` | region = international | not covered | Acer ⚠️ |
+
+- **Which are split.** Three new warranty families split by `region`: mattresses, gaming and monitors. Seven families are split in all (`v1`'s four and these three). No new return document is split: Best Buy's 15 % fee is not a `terms` form, and Target's "may be denied" is not a concrete term. Tablets and cameras have no region split (Microsoft and Vivitar state no concrete opposing term).
+- **The source rule** is `v1`'s: one retailer a department for returns (Best Buy for electronics, Target otherwise), and for warranty the maker most common among the department's 25 products. ⚠️ **One source is weak and flagged:** Acer's agreement is a file whose name dates it to 2014, and it covers Acer products in general, not monitors by name.
+- **The region pairs are not minimal pairs**, as `v1`'s phones pair is not: a "not covered" document cannot keep its sibling's claim text, so W5 is read as `v1` read it for this axis.
+- **The read.** A fresh Claude agent, with no build context, read the 13 documents against W1–W9 and the term table (`evidence/policy-read.md`): 22 finding lines. 3 were fixed (two in the mattresses return, one in the monitors international warranty). The rest were answered, because a `v1` document says the same. ⚠️ **It is not an independent check** (the same model family wrote the documents), and **the author did not read the new documents** (the author's decision, 2026-11-15). For `v1` the author read and approved all 12.
+- **G5:** 7 families split, and 0 of 25 documents name an undeclared condition. The author's read, the other half of G5 (§7), is a Claude read for the 13 new documents.
+
+### Workload (`v2`)
+
+`data/workload-v2.json` (2,759 queries), `data/workload-v2-validation.json` (1,385) and `data/workload-v2-test.json` (1,374) are gitignored, as `v1`'s are. The tracked `data/workload-v2-manifest.json` (sha256 `247c4d03…`) holds hashes and counts only.
+
+- **Rules.** `docs/work/2026-11-15-corpus-v2/rules-v2.md` is `v1`'s `rules.md` word for word, then four rules, committed at `79fcfe4` before the first sheet was read (sha256 `25856477…`).
+  - **R10 (v2):** each of the 16 department-level laptops wordings names one laptops product, chosen by hash. The two sides of a pair share one product. Every `v2` query has a `product_id`.
+  - **R11:** a policy cell's wording is a real PQA question when one fits, and Claude writes it only when none does.
+  - **R12:** a new department's name swap goes to the same-leaf partner with the best title cosine whose record answers with a different value.
+  - **R13:** three far paraphrases for each seed (`v1`: one), and two D questions for each eligible new product (`v1`: one for every other product).
+- **Contents.** 2,759 queries: `v1`'s 1,274 and 1,485 new. Every `v1` query keeps its split, `doc_ids`, `cluster_id`, `stratum` and `pair_of`, and its question and `product_id` except the 16 of R10 (v2) (`evidence/v1-fields-diff.txt`). Origin: `pqa` 586 · `pqa-template` 190 · `claude` 1,983.
+- **Strata.** Validation: A 828 · B-within 212 · C 166 · D 153 · B-cross 26. Test: A 831 · B-within 221 · C 151 · D 142 · B-cross 29. The floors A 400, B-within 150, C 100 and D 60 pass in both. 218 queries are not answerable from the record (validation 88, test 130). Trap fraction 0.1733 (validation 0.1675, test 0.1790). Twins: 136 records (validation 56, test 80).
+- **The split.** Every unit that holds a `v1` query takes its split from `data/workload-v1.json`. New units go through the rule. ⚠️ **The unit merge** (a deviation from R12's text, ADR-035): for the new departments, the unit of each new name-swap probe and the unit of its seed are one unit before the split, so no pair crosses the split. `v1` units never merge.
+- **Written by Claude, as in `v1`** (recorded as `claude-opus-5-5`), in three rounds: `label` 1,695 tasks, `write` 1,446, `check` 1,761. The `check` round relabels every written spec query without its seed, and a disagreement drops the query. ⚠️ **It is the same model family, so it is not an independent labeller, and it was not fully blind** (a swap line shows the first product's seed answer, as in `v1`). The writer's judgment calls and the rulings on them are in `evidence/writer-calls.md`.
+- **The read of 60.** A fresh Claude agent marked 60 rows (7 from each of the first six departments in hash order, 6 from the other three): 4 break their rule and 1 is not a shopper's question (`evidence/read-60.md`). ⚠️ **It is not an independent check.** Three far paraphrases were dropped after the split, which deviates from `rules-v2.md` §13 ("written again": the import cannot overwrite). The fourth, a `v1` lookalike, is kept. 3 of the 12 far-kind rows in the sample break: an estimate for the rest, not a fixed rate.
+- ⚠️ **Three floors are missed, and accepted as measured, not tuned** (the author, 2026-11-16):
+  - B-cross is 26 (validation) and 29 (test) against 50 (`v1`: 11 and 11).
+  - 1 B-cross probe in each split is at cosine ≥ 0.85 with its partner. The floor was min(20, the corpus maximum), and the corpus maximum by title cosine is 4.
+  - The real-wording share of the policy A and C queries is 87 of 336, 0.259 (Wilson 95 % [0.215, 0.308]), against `v1`'s 57 of 171, 0.333 ([0.267, 0.407]). The intervals overlap.
+  The cause is in ADR-035 and `design.md` §4: more swaps give the same answer, fewer candidates are usable, and a name swap moves a short question's vector a lot (median cosine 0.76 in validation, 0.79 in test).
+- **Not every trap can fire.** Reachable traps (a probe at cosine ≥ 0.85 with its partner): 124 of 232 records in validation and 146 of 246 in test. 12 of the 33 new B-cross probes are near-copies of one of their partner's own queries.
+- **Dynamic questions** (price, stock, carrier) are dropped, as in `v1`. Four D-question products state another return or warranty term in their own record; by R8 the answer is the policy document's term. Accepted, as in `v1`.
+- ⚠️ **PQA text went to Anthropic** through the Claude session, in the sheets, as in `v1` (ADR-013). The volume grew by about 1,700 queries. Nothing derived is tracked.
+
+### The gate and the freeze (`v2`)
+
+`make gate-corpus` ran twice, each from a fresh ingest, on commit `8cc631b` with a clean tree. The two reports agree on every count and digest; only the stage-2 time differs (246.4 s and 248.7 s). Each run had 113 memory readings, none off green. All five criteria pass (`evidence/gate-compare.txt`):
+
+- **G1 passes:** 69 pairs with `sim ≥ 0.85` and `J ≤ 0.2` inside a split (validation 40, test 29), floor 50, with no allowance. 26 more pairs sit across the splits (not gated). `v1`'s G1 failure (§7) stays `v1`'s finding.
+- **G2 passes in both splits:** B-within pairs 11 (validation) and 5 (test); B-cross pairs 29 and 24. These are the gate's pair counts, not the stratum counts above.
+- **G3:** 0 colliding groups over 2,759 distinct (normalised query, `product_id`) partitions. **G4:** 302 of 302 documents carry a kind prefix. **G5:** above. **W** and **S** pass.
+- **Overlap.** 3,526 pairs reach cosine 0.85; their mean `J` is 0.887 (variance 0.0556). `known_failures` is empty.
+- **The freeze record** is `data/v2-freeze.json` (tracked; digests, counts and statistics only), frozen 2026-11-16. Snapshot digest `2d4cfd604a14ab89e347b8a9510874a546bbe1dde22dfe72f13991316e6fdbf0` over 305 files (302 corpus files and three workload files); chunk digest `1f57f6485f79c52888d662ead94119ba5f36c307e4f1d84485be9c5a1c17b12b` over 997 chunks; stored-vector digest `369b7a29f60925630f7302e1ff30db12e21422b080407e5d92b2abb27f261b91`; probe-flags sha256 `f9fc195e156831c2b3878f04d7d5dc5e47d8daa592bc62ba9cdd98f58c6612f7`. The embedding model, retrieval and splitter are `v1`'s (`nomic-embed-text` digest `0a109f42…e59f`, Ollama 0.33.2, FLAT / COSINE / 768 / `top_k` 5, 256 / 40). `make corpus-verify DATASET_VERSION=v2` and `make corpus-index-check` check them.
+- **`K` and capacity** (`round(0.25 × K)`, from the run file a run draws from): validation 1,385 → **346**; test 1,374 → **344**; the whole file's 2,759 → 690 is a gate figure, not a run's.
+- **Carried measurements** (counts; `evidence/probe-checks-v2.md`): evidence spans located 1,678, of which 197 lie over more than one chunk. The probe flags (U12 (b)) cover 488 probes: 124 share a chunk with their partner, 132 are disjoint and 232 have no span by design (policy cells). They come from trail copies of `v1`'s two tools with `--dataset v1|v2`; with `--dataset v1` the copies reproduce `v1`'s spans byte for byte and its flag file's sha256 `0e6745e3…`.
+
+### What else changes
+
+- **Paths.** `data/v2/` and `data/v2-draft/` are gitignored (they hold PQA text). `data/policies-v2/`, `data/pqa-manifest-v2.json`, `data/pqa-selection-v2.json`, `data/workload-v2-manifest.json` and `data/v2-freeze.json` are tracked.
+- **References.** The pinned writer is unchanged. The `v2` validation set has 1,385 references; 606 are `v1`'s answer files copied byte for byte (same `qa_id`, question, `product_id` and gold documents; `evidence/reuse.txt`). The test set is written by plan step 7.2.
+- **The noise floor** (ADR-026) was measured on `v1` cost-run hits. Using it on `v2` assumes the judge errs at the same rates on the new departments. This is assumed, not measured.
+- **The update set** (§5) keeps its 20 edits, on `v1` chunks that exist unchanged in `v2`. `make update-set-probe` runs again on `v2` (ADR-035 holds the result).
+- **The schema** of the QA pair is as in Schemas, except that no `v2` record lacks a `product_id` (the "16 records have none" there is `v1`).
 
 ## Ethics / PII
 Public, non-personal data only. No user accounts, no personalization (proposal §6.3) — answers that vary by locale/membership are treated as dynamic and bypass the cache, so no personal data enters the corpus or cache. The phones warranty's region condition (item 3.3) is a fixed term of the policy — where warranty service is asked for, for a phone bought from the store — not an answer that varies with who asks, so it is cached like any other policy answer.

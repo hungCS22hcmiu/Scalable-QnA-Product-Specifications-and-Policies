@@ -1,0 +1,25 @@
+# probe docs/work/2026-11-15-corpus-v2/evidence/private/probe-v2.json: 1385 queries; workload data/workload-v2-validation.json: 1385 queries
+# probe queries not in the workload: 0
+# update set data/update-set-v1.json: 20 edits; floor: 5 clusters
+# edit_id	chunk_id	change_type	clusters	queries	result
+edit-001	policy-return-electronics#chunk-0	substantive	6	10	ok
+edit-002	product-phones-b00ek5fah4#chunk-0	cosmetic	7	11	ok
+edit-003	policy-return-phones-opened#chunk-0	substantive	10	60	ok
+edit-004	product-furniture-b0761m2m17#chunk-0	cosmetic	7	12	ok
+edit-005	policy-warranty-laptops#chunk-0	substantive	5	15	ok
+edit-006	product-furniture-b003rb9cy4#chunk-0	cosmetic	6	10	ok
+edit-007	policy-return-furniture-opened#chunk-0	substantive	13	24	ok
+edit-008	product-laptops-b00mdn3770#chunk-0	cosmetic	5	9	ok
+edit-009	policy-warranty-furniture#chunk-0	substantive	9	13	ok
+edit-010	product-electronics-b07hczv3zg#chunk-0	cosmetic	5	9	ok
+edit-011	product-phones-b01lz4y41m#chunk-0	substantive	7	13	ok
+edit-012	policy-return-laptops-renewed#chunk-0	cosmetic	13	34	ok
+edit-013	product-furniture-b000as7sy8#chunk-0	substantive	6	11	ok
+edit-014	policy-return-furniture-unopened#chunk-0	cosmetic	11	22	ok
+edit-015	product-laptops-b01doa6gak#chunk-0	substantive	6	11	ok
+edit-016	policy-return-phones-unopened#chunk-0	cosmetic	10	56	ok
+edit-017	product-laptops-b07bknwvrt#chunk-0	substantive	6	10	ok
+edit-018	policy-warranty-phones-domestic#chunk-0	cosmetic	5	7	ok
+edit-019	product-electronics-b08857zhy4#chunk-0	substantive	5	10	ok
+edit-020	policy-warranty-electronics#chunk-0	cosmetic	6	11	ok
+# edited chunks below 5 clusters: 0

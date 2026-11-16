@@ -43,7 +43,10 @@ continuing that same executor with `SendMessage`.
 | E4 | 14.1–14.4 (5.10 stopped on W2) | code, no model | the new tests; `E/floors.txt`; then 🔁 5.11 |
 | E5 | 15.1–15.3 (5.11's drops) | code, no model | the new tests; `E/floors.txt`; then the commit before F |
 | F | 5.11's fixes, 6.1–6.6, 7.1–7.4 | models; best overnight | `E/gate-compare.txt`; `data/v2-freeze.json`; reference counts |
-| G | 8.1–9.5 | models; best overnight | the run's manifest and judge; Entry 19's hashes |
+| F1 / F1b | 6.1–6.6; Phase 16 (6.5 refused) | models, no Qwen | `E/gate-compare.txt`; `data/v2-freeze.json`; the live checks |
+| F2 | 7.1–7.4 | the reference writer; hours | reference counts against `K`; `E/reuse.txt` (one background job, the main session) |
+| G1 | 9.1–9.3 (text only; 9.1's update-set line waits for 7.4) | none; runs beside F2 (split 2026-11-16, the main session) | the three docs; no file in `GIT_PATHS` touched |
+| G2 | 8.1–8.4, 9.4–9.5 | models; after F2 | the run's manifest and judge; Entry 19's hashes |
 | H | 10.1–10.12 | checks | then the main session re-runs every done condition itself (`execution.md`) |
 
 **Commit before F.** The gate and the freeze need a clean tree (`corpus_gate.GIT_PATHS` covers `experiments/scripts`
@@ -259,21 +262,27 @@ If a batch's step fails, the batch stops there. The fix follows `execution.md`: 
 
 ## Phase 6 — Index, gate, freeze (design §3.7)
 
-- [ ] 6.1 Ingest (pressure check first; `citable: no`).
+- [x] 6.1 Ingest (pressure check first; `citable: no`).
   - Run: `DV make ingest && DV make docmeta`
   - Pass: the chunk count is in `Result:`, about 1,100.
-- [ ] 6.2 Gate run 1: `DV make gate-corpus WORKLOAD=data/workload-v2.json REPORT=data/v2-draft/gate/run1/report.json RETRIEVAL_OUT=data/v2-draft/gate/run1 VECTORS=data/v2-draft/workload/vectors.json`
+  - Result: pressure 1 (green) before and after both; `DATASET_VERSION=v2 make ingest` exit 0: 302 docs, **997 chunks** in `idx:corpus` (about 1,100 was the plan's guess; `v1`'s 539 chunks for 164 files scales to 993), epoch advanced to 3; `make docmeta` exit 0: 302 categories, 277 title vectors, 0 stale keys; only `nomic-embed-text` loaded.
+- [x] 6.2 Gate run 1: `DV make gate-corpus WORKLOAD=data/workload-v2.json REPORT=data/v2-draft/gate/run1/report.json RETRIEVAL_OUT=data/v2-draft/gate/run1 VECTORS=data/v2-draft/workload/vectors.json`
   (pressure check first).
-- [ ] 6.3 A fresh ingest (`DV make ingest`), then gate run 2 with the `run2` paths, as `v1`'s freeze did.
-- [ ] 6.4 `E/gate-compare.txt`: every count and digest of the two reports.
+  - Result: pressure 1 (green) before and after, 113 readings in the gate, 0 not green; exit 0, `passed` true, all five criteria pass (G1 69 pairs against 50, scoped validation 40 and test 29), snapshot digest `2d4cfd60…`, tree clean at `8cc631b`, query vectors 0 of 2759 differ from the file, stage 2 took 246 s; the Makefile's variables took `DATASET_VERSION=v2` as the plan assumed (`VERSION` follows it); report and two retrieval files in `data/v2-draft/gate/run1/`.
+- [x] 6.3 A fresh ingest (`DV make ingest`), then gate run 2 with the `run2` paths, as `v1`'s freeze did.
+  - Result: pressure 1 (green) before and after both; `DATASET_VERSION=v2 make ingest` exit 0 (302 docs, 997 chunks, epoch 4); gate run 2 exit 0, `passed` true, 113 readings, 0 not green, stage 2 took 249 s, snapshot digest `2d4cfd60…` again, tree clean; report and two retrieval files in `data/v2-draft/gate/run2/`.
+- [x] 6.4 `E/gate-compare.txt`: every count and digest of the two reports.
   - Pass: they are equal; G2–G5, W and S pass; G1's result is in `Result:`.
   - If G1 fails, add a `v2` allowance beside `v1`'s `ACCEPTABLE_VERSION`, in new code with a new test (the `v1`
     constant is unchanged), named by ADR-035 (9.1).
-- [ ] 6.5 `DV make corpus-freeze RUN1=data/v2-draft/gate/run1/report.json RUN2=data/v2-draft/gate/run2/report.json`
+  - Result: `E/gate-compare.txt` (script `E/scripts/gate_compare.py`): of all fields in the two reports only `stage2_seconds` differs (246.4 against 249 s, a timing, not a count); snapshot digest, chunk digest `1f57f648…`, stored-vector digest `369b7a29…`, model digest, 305 file hashes, 997 chunks, both retrieval exports (validation `97e8aa5e…`, test `80ad2550…`), K and capacity are all equal; G1 **passes** (69 pairs against 50, so no `v2` allowance is needed and no code was written), G2 to G5, W and S pass in both runs.
+- [x] 6.5 `DV make corpus-freeze RUN1=data/v2-draft/gate/run1/report.json RUN2=data/v2-draft/gate/run2/report.json`
   - Pass: `data/v2-freeze.json` holds the digests and, for each split file, `K` and `round(0.25 × K)`.
-- [ ] 6.6 The live checks (pressure check first).
+  - Result: `data/v2-freeze.json` written after 16.1-16.2 (sha256 `721d1c49…`); snapshot digest `2d4cfd60…` (305 files), chunk digest `1f57f648…` (997 chunks), probe flags `f9fc195e…`, workload manifest `247c4d03…`; K / capacity whole 2,759 / 690, validation 1,385 / 346, test 1,374 / 344; no known failure, all criteria pass; the file is untracked, not committed.
+- [x] 6.6 The live checks (pressure check first).
   - Run: `DV make corpus-index-check`, `DV make corpus-verify`, `DV make seam-check`
   - Pass: all three pass (done condition 8).
+  - Result: pressure 1 (green) before each of the three and after `seam-check`; `DV make corpus-index-check` PASS (997 chunks, ids, texts, vectors and model digest equal the record); `DV make corpus-verify` PASS (305 files, 997 chunks, embedding model and retrieval config); `DV make seam-check` PASS (texts aligned with chunk_ids on L1-L3, splice fired, shift rejected; epoch 4; the server stopped, nothing on :50052); only `nomic-embed-text` loaded.
 
 ## Phase 7 — References and the update set (design §3.7)
 
@@ -291,18 +300,37 @@ If a batch's step fails, the batch stops there. The fix follows `execution.md`: 
   - Run: `pytest experiments/tests/test_judge_references_v2.py -q`; `make test`
   - Pass: all pass.
   - Result: `judge_references.py` gained `load_reuse_set`, `reusable` and `build(..., reuse_from=)` (a matching row and its answer file copied byte for byte, the writer not called, the set read before anything is written, `version.json` gets `reused` and `reuse_from_index_sha256` only when `reuse_from` is given), `--reuse-from`, and `--split test` for `v2` only (`v1` exits 2 as before); the Makefile passes `REUSE_FROM=`; `test_judge_references_v2.py` has 15 tests, 10 of 11 mutations make them fail (the survivor is the qa_id compare in `reusable`, redundant because the row is found by qa_id), `make test` 1634 passed, `make lint` clean; `judge-references` was not run (it loads a model); v1's set `version.json` writer block equals `reference-writer-v1.json` today.
-- [ ] 7.1 The validation set, with reuse (the writer loads; the generator is unloaded; pressure check first;
+- [x] 7.1 The validation set, with reuse (the writer loads; the generator is unloaded; pressure check first;
   `citable: no`).
   - Run: `DV make judge-references SPLIT=validation REUSE_FROM=experiments/references/validation`
   - `E/reuse.txt` lists every reused `qa_id`, with the sha256 of its `v1` and `v2` answer files (equal).
-- [ ] 7.2 The test set, all new (pressure check first; `citable: no`).
+  - Result: 16:12–17:41, exit 0, pressure 1 at start and **2 (yellow) from 16:13** (allowed, `citable: no`);
+    1,385 references, `index.jsonl` sha256 `7f2403b1…`; 606 reused, all 606 answer files equal (`E/reuse.txt`,
+    `E/scripts/reuse_list.py`, exit 0), and the rule count equals `version.json`'s `reused`; 150 of 1,297
+    answerable references decline. 9 changed policy rows (question and product_id changed by R10, same policy
+    evidence) were written again and got v1's text, so v1's content hash: not copied, listed in `E/reuse.txt`.
+- [x] 7.2 The test set, all new (pressure check first; `citable: no`).
   - Run: `DV make judge-references SPLIT=test`
-- [ ] 7.3 `DV make judge-gold-check SPLIT=validation` and `SPLIT=test`.
+  - Result: 17:41–20:11, exit 0, pressure **2 (yellow)** at start and through (allowed, `citable: no`; kept by the
+    author, design §4); 1,374 references, `index.jsonl` sha256 `506d96ff…`; 114 of 1,244 answerable references
+    decline. Pressure over 7.1–7.2: 62 readings at 1, 177 at 2, none at 4 (`E/pressure-refs.log`).
+- [x] 7.3 `DV make judge-gold-check SPLIT=validation` and `SPLIT=test`.
   - Pass:
     - the reference count equals `K` per split;
     - no query whose question or gold changed carries a `v1` reference (checked against `E/reuse.txt`).
-- [ ] 7.4 `DV make update-set-probe > E/update-set-probe.txt`
+  - Result: both exit 0, `judge-gold-check: ok` (`E/gold-check-{validation,test}.txt`); `index.jsonl` rows and
+    `version.json` `references` are 1,385 and 1,374, equal to `K`; the test set reuses nothing (`v1` has no test
+    references); validation's 606 copies are exactly the rule's rows, and the 9 equal hashes are re-writes (`E/reuse.txt`).
+- [x] 7.4 `DV make update-set-probe > E/update-set-probe.txt`
   - Pass: every edited chunk is retrieved by at least 5 clusters, or the shortfall is listed for ADR-035.
+  - Command as run (main session, 2026-11-16): the target needs `OUT=` and has no workload pass-through (it probes
+    `v1`'s validation file), so the script is called with its own flag, after F2 (embedding model only; pressure first):
+    `DATASET_VERSION=v2 python3 experiments/scripts/update_set.py probe --out E/private/probe-v2.json --workload data/workload-v2-validation.json`,
+    then `python3 E/scripts/update_set_clusters.py --probe E/private/probe-v2.json --workload data/workload-v2-validation.json --set data/update-set-v1.json > E/update-set-probe.txt`.
+    Golden: the counter on item 4.4's `v1` probe gives 20 of 20 at ≥ 5 clusters, as that trail said (`E/update-set-clusters-v1.txt`).
+  - Result: 20:13, pressure 2 before and after (`citable: no`), only the writer and `nomic-embed-text` loaded; 1,385
+    queries probed; counter exit 0: **20 of 20 edited chunks at ≥ 5 clusters**, minimum 5 (five chunks at 5, `v1` three);
+    policy chunks lose clusters to the new policy documents. No shortfall; written into ADR-035.
 
 ## Phase 8 — The end-to-end run (`citable: no`)
 
@@ -326,7 +354,7 @@ If a batch's step fails, the batch stops there. The fix follows `execution.md`: 
 
 ## Phase 9 — Records (design §3.7)
 
-- [ ] 9.1 ADR-035 in `docs/decisions.md`, with its index row and amendment notes on the rows of ADR-002, ADR-011,
+- [x] 9.1 ADR-035 in `docs/decisions.md`, with its index row and amendment notes on the rows of ADR-002, ADR-011,
   ADR-012, ADR-013 and ADR-014/015. It covers:
   - `v2`, its departments, the quota, the policy set and R10–R13;
   - the noise-floor assumption;
@@ -334,9 +362,13 @@ If a batch's step fails, the batch stops there. The fix follows `execution.md`: 
   - the update-set probe;
   - G1's result (and the allowance, if 6.4 needed it);
   - its `Invalidates:` line, as in §2.
-- [ ] 9.2 `docs/data-card.md`: a `v2` section with its own source table; the `v1` table is unchanged. Update the
+  - Result (not ticked): ADR-035 is written (`docs/decisions.md` line 2645 to the end, with its index row and amendment notes on the rows of ADR-002, ADR-011, ADR-012, ADR-013, ADR-014 and ADR-015); every part above is complete except the update-set probe, which is the one line `TODO(7.4): update-set probe result`, to be filled when step 7.4 runs; the test-set reference count is not stated.
+  - Result (main session, 2026-11-16, after 7.4): the update-set line is filled (20 of 20 at ≥ 5 clusters), the test-set count and both gold checks added to the references bullet, and the index row's "waits for 7.4" clause removed; no `TODO(7.4)` left.
+- [x] 9.2 `docs/data-card.md`: a `v2` section with its own source table; the `v1` table is unchanged. Update the
   status line.
-- [ ] 9.3 `docs/contracts/interfaces.md`: v0.38, the §I `corpus` path (`data/{dataset_version}-freeze.json`).
+  - Result: status line v0.9, a pointer under the two-corpora box, §7's "Applies to `v1` only" now "`v1` and `v2`" (G1-G5 wording matches `E/gate-compare.txt`), and a new §8 (sizes, nine-leaf source table, selection, 13 policy documents, workload, gate and freeze, limitations); the six-row `v1` table is untouched and `pytest experiments/tests/test_build_pqa.py -q -k data_card` passes (2 passed).
+- [x] 9.3 `docs/contracts/interfaces.md`: v0.38, the §I `corpus` path (`data/{dataset_version}-freeze.json`).
+  - Result: header and "Current version" now v0.38 (2026-11-16), the §I `corpus` row and the `workload` row (same freeze file) read `data/{dataset_version}-freeze.json`, and a v0.38 changelog row after v0.37; nothing else changed.
 - [ ] 9.4 Makefile: `DATASET_VERSION ?= v2`, plus any help line that names the default.
   - Run: `make verify`
   - Pass: no FAIL.
@@ -489,3 +521,29 @@ Batch E5; code, no model. The keys are in the marked sheet `data/v2-draft/worklo
   - Pass: no FAIL or SKIPPED; the diff lists new files only. Then tick 5.11 with its `Result:`: 4 breaks of 60 and 1
     not a shopper's question; three dropped, the `v1` lookalike kept and answered (design §4).
   - Result: run by the main session after the executor stopped on a usage limit; `make verify` exit 0 (109 rag + 1,666 experiments passed, no FAIL or SKIPPED, `E/verify-e5.txt`); the test diff against `6b452ab` is empty (5 new test files only); `workload-verify` PASS; `floors` fails only the three accepted lines; `v1-hashes.txt` 179 of 179 OK.
+
+## Phase 16 — The probe flags for `v2` (design §4, step 6.5 refused; 2026-11-16)
+
+Batch F1b; code in the trail only, then the freeze. The tree must stay clean at `8cc631b` for `experiments/scripts`
+and the Makefile (`corpus_gate.GIT_PATHS`): write no file there. `v1`'s trail tools are not edited.
+
+- [x] 16.1 Copy `docs/work/2026-10-22-corpus-freeze/tools/evidence_spans.py` and `probe_checks.py` to
+  `E/scripts/evidence_spans_v2.py` and `E/scripts/probe_checks_v2.py`. Give each `--dataset v1|v2` (default `v1`): the
+  workload, corpus, policy, evidence-spans and flags paths come from `dataset_profile.profile(version)` or follow
+  `data/<version>-draft/gate/`, and `records_to_nodes` gets the version. `evidence_spans_v2.py` maps `v2`'s qa_id
+  stems too (R13 far paraphrases `far2` / `far3`, R13's `d2`, R12's swaps, R10's re-targeted cells), each to the row
+  whose evidence it carries; a stem it cannot map is counted and printed, never guessed. The md output goes to
+  `E/probe-checks-<version>.md` (counts only; for `v1`, to the scratch folder, so `v1`'s trail is not written).
+  - Run (golden): `python3 E/scripts/evidence_spans_v2.py --dataset v1 --out <scratch>/v1-spans.json` and
+    `python3 E/scripts/probe_checks_v2.py --dataset v1 --export-dir data/v1-draft/gate/run1 --evidence <scratch>/v1-spans.json --flags-out <scratch>/v1-flags.json --out <scratch>/v1-checks.md`
+  - Pass: `<scratch>/v1-spans.json` equals `data/v1-draft/gate/evidence-spans.json` byte for byte, and the flag file's
+    sha256 equals `data/v1-freeze.json`'s `probe_flags_sha256` (`0e6745e3…`). If not, stop and report.
+  - Result: `E/scripts/evidence_spans_v2.py` and `probe_checks_v2.py` added (`--dataset v1|v2`; every stem class counted, unmapped printed); golden passes: spans `cmp` byte-equal to `data/v1-draft/gate/evidence-spans.json` (sha256 `34fcc08c…`), flags sha256 `0e6745e3…` equals `v1-freeze.json`'s and `cmp`-equal to v1's file; v1 unmapped 0; v1's other tables equal v1's recorded md.
+- [x] 16.2 Run for `v2`: `evidence_spans_v2.py --dataset v2` (writes `data/v2-draft/gate/evidence-spans.json`), then
+  `probe_checks_v2.py --dataset v2 --export-dir data/v2-draft/gate/run1` (writes `data/v2-draft/gate/probe-flags.json`
+  and `E/probe-checks-v2.md`). No model loads (the export holds the retrieval); if one would, check pressure first.
+  - Pass: every probe of the workload has a flag, or the unflagged ones are counted with their reason in `Result:`;
+    `E/probe-checks-v2.md` holds counts only.
+  - Result: pressure 1, no model loaded; 0 of 2,759 qa_ids unmapped, 1,678 spans, all located (sha256 `51c9e073…`); 488 probes, 488 flags (sha256 `f9fc195e…`): 124 share a chunk, 132 disjoint, 232 `null` and all 232 are policy-cell probes (policy-condition 120, policy-region 72, policy-kind 24, condition-department 16: no span by design, as in `v1`); `E/probe-checks-v2.md` is counts only.
+- [x] 16.3 Then 6.5 and 6.6 as written (pressure check before 6.6), and tick them.
+  - Result: 6.5 and 6.6 ticked above; the tree stayed clean for `rag/src`, `experiments/scripts` and the Makefile at `8cc631b`; all new code is under `E/scripts/`; `data/v2-freeze.json` is untracked, for the author to commit.

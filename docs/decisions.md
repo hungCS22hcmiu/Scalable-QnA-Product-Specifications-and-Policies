@@ -41,7 +41,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR | Title | Status | Invalidates |
 | :--- | :--- | :--- | :--- |
 | ADR-001 | Load generation is co-hosted; a co-hosted figure is a bound, an indicative reading or nothing, never a ceiling | in force (one open item: how 7.5 measures μ_gen) | none — no runs yet; relabels the 2026-09-06 μ_hit probes; supersedes the off-box wording in the k6 files, two Makefile banners and `experiments/README.md`, and the "lower bound on h*" wording in CLAUDE.md, super-plan.md and Final_Proposal.md (stale until the author edits it) |
-| ADR-002 | `v1` draws from six Amazon-PQA leaves mapped onto four departments | in force (its return windows and "~13 documents" are partly amended by ADR-012) | none — no runs yet |
+| ADR-002 | `v1` draws from six Amazon-PQA leaves mapped onto four departments | in force (its return windows and "~13 documents" are partly amended by ADR-012; its four departments and six leaves are amended for `v2` by ADR-035: nine departments, 15 leaves; `v1` stays as drawn) | none — no runs yet |
 | ADR-003 | The generation envelope serves one slot; the admission pool bounds queueing, not memory | in force | no `run_id`; relabels μ_gen as a one-slot planning figure; voids the spike grid's `NUM_PARALLEL` axis |
 | ADR-004 | The unfiltered Tier-2 phase is retired in code | in force | none — no runs yet; logs written before the 1.3 commit carry the old meanings under the same keys |
 | ADR-005 | Served answer text is stored content-addressed in `raw/answers/` | in force | none — no runs yet; a log written before the 1.5 commit has no answer store and cannot be judged |
@@ -50,11 +50,11 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-008 | The dataset epoch is sourced from outside the Redis keyspace it guards | in force (built in item 4.2, 2026-10-28: the epoch is the file named by `DATASET_EPOCH_FILE`) | none — no runs yet; `dataset_epoch_at_retrieval` carries no information while `DATASET_EPOCH_STUB = 0` |
 | ADR-009 | The support gate is served, and every judged Tier-2 candidate carries one refusal cause | in force (the real-answer sample, `plan.md` steps 1c–1e, **ran 2026-10-14**: `docs/work/2026-10-14-real-answer-sample/`, no stop rule fired, nothing tuned); "the gate is served" amended by ADR-033 | none citable — no runs yet; logs written before the 2.3 commit carry `cache = TIER2_HIT`, `entered_band`, `source_overlap` and `t_search_ms` under an older meaning and lack the five new keys; the 2026-10 item-1.6 Tier-2 hits were served with no gate |
 | ADR-010 | The support gate is switchable per run, and every record names the arm | in force (binds forward — no run has taken either arm yet; the real-answer sample of ADR-009 has run, `docs/work/2026-10-14-real-answer-sample/`) | none citable — no runs yet; a log from the 2.3 commit up to the 2.4 commit lacks `support_gate` and is gate-on, and a log from before the 2.3 commit is neither arm |
-| ADR-011 | `v1`'s 152 products are drawn by one pre-registered rule; R2 is a pre-filter, not a label | in force (3.4 re-labels every R2-answerable workload query) | none — no runs yet; replaces the 3.1 manifest `bf0feb48…` with `741d52e3…` |
-| ADR-012 | `v1`'s policy corpus is 12 authored documents, one per condition, written to rules fixed before the text; G5 is a lexical scan plus the author's read | in force (item 3.3 done 2026-10-21; 3.6 inherits five checks; 3.4 avoids 10 products) | none — no runs yet; replaces ADR-002's "14 / 30 / 30 / 90" return windows |
-| ADR-013 | `v1`'s workload is 1,274 queries written by Claude under rules fixed before the text, split by unit, with `K` per run file | in force (item 3.4 done 2026-10-22; 3.6 inherits the gate changes; the Phase 5 judge is not Claude) | none — no runs yet; reads ADR-011's "separate stratum" as "separate population" |
-| ADR-014 | `v1` freezes with G1 recorded as failed (21 pairs, floor 50): a corpus finding that bounds C1, not a change to the gate | in force for the form (chosen by the author 2026-10-23; the exit wording was applied at the author's instruction to close Phase 3 — the "How C1 is read" paragraph and the supervisor line are still the author's to accept) | none — no runs yet; changes how 3.6's first gate result is read; 3.6's freeze ADR becomes ADR-015 |
-| ADR-015 | `v1` is frozen: 164 corpus files and 3 workload files, 539 chunks, `K` 622 / 652, with G1 recorded as failed | in force (item 3.6 done 2026-10-23; Redis holds `dev-v0` afterwards; the author and the supervisor decide whether a `v2` follows, before Phase 4) | none — no runs yet |
+| ADR-011 | `v1`'s 152 products are drawn by one pre-registered rule; R2 is a pre-filter, not a label | in force (3.4 re-labels every R2-answerable workload query; for `v2` the leaf list and the quota are amended by ADR-035, and the rule, `v1`'s seed and its 152 products are unchanged) | none — no runs yet; replaces the 3.1 manifest `bf0feb48…` with `741d52e3…` |
+| ADR-012 | `v1`'s policy corpus is 12 authored documents, one per condition, written to rules fixed before the text; G5 is a lexical scan plus the author's read | in force (item 3.3 done 2026-10-21; 3.6 inherits five checks; 3.4 avoids 10 products; for `v2` the policy set grows from 12 to 25 documents by ADR-035, and `v1`'s 12 stay byte for byte) | none — no runs yet; replaces ADR-002's "14 / 30 / 30 / 90" return windows |
+| ADR-013 | `v1`'s workload is 1,274 queries written by Claude under rules fixed before the text, split by unit, with `K` per run file | in force (item 3.4 done 2026-10-22; 3.6 inherits the gate changes; the Phase 5 judge is not Claude; for `v2` the workload grows to 2,759 queries and gains R10 (v2) to R13 by ADR-035, and `v1`'s 1,274 queries keep their split and fields except 16) | none — no runs yet; reads ADR-011's "separate stratum" as "separate population" |
+| ADR-014 | `v1` freezes with G1 recorded as failed (21 pairs, floor 50): a corpus finding that bounds C1, not a change to the gate | in force for the form (chosen by the author 2026-10-23; the exit wording was applied at the author's instruction to close Phase 3 — the "How C1 is read" paragraph and the supervisor line are still the author's to accept; G1's allowance is pinned to `v1`'s digest, and `v2` passes G1 without it, ADR-035) | none — no runs yet; changes how 3.6's first gate result is read; 3.6's freeze ADR becomes ADR-015 |
+| ADR-015 | `v1` is frozen: 164 corpus files and 3 workload files, 539 chunks, `K` 622 / 652, with G1 recorded as failed | in force (item 3.6 done 2026-10-23; Redis holds `dev-v0` afterwards; the author and the supervisor decide whether a `v2` follows, before Phase 4: it did, ADR-035 froze it on 2026-11-16, and `v1` stays frozen) | none — no runs yet |
 | ADR-016 | The MIXED lane is one pinned band, [0.20, 0.60), run as an on/off arm and not swept | in force (binds forward — item 4.5 adds the arm field to the record; no run has taken either arm); the configuration-5 sentence amended by ADR-033 | none — no runs yet; a log from before the arm field reads as MIXED off |
 | ADR-017 | The model runner keeps no prompt cache and no context checkpoints; envelope memory is read with `footprint` | in force (amends ADR-003's envelope; `make ollama-env` runs after every reboot; the batch size is open, §F3) | no `run_id`; item 4.4's live runs (`docs/work/2026-10-29-update-set/evidence/live1`–`live3`) ran with the cache on: their completeness and precision stand, any latency or memory reading in them is void |
 | ADR-018 | The Tier-1 key includes `product_id` | in force (records a change built on 2026-09-09 without a decision; the code comments in `key.go` and `types.go` now cite it) | none — no runs yet; every log since 2026-09-09 already used this key, and on the frozen `v1` workload it changes no hit |
@@ -74,6 +74,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-032 | The headline false-hit rate counts the error the cache adds (form a′) | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; `metrics.md` moves to `counting-v2`) | ADR-026's "every wrong hit counts" as the headline only (M08 stays beside it); no M08 rate and no frontier point has been reported against δ |
 | ADR-033 | The support gate is an arm that validation chooses (H1) | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; no code change) | ADR-009's "the gate is served" and ADR-016's "configuration 5 runs with the gate on and MIXED on"; no run |
 | ADR-034 | Configuration 3 gets a second arm, 3′ | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; item 6.0 builds the 3′ path and its label) | none — no run |
+| ADR-035 | `v2` is the study corpus: nine departments, 25 policy documents, 2,759 queries, frozen with three floors missed and accepted | decided (the author, by approving the design of the trail `docs/work/2026-11-15-corpus-v2/`, 2026-11-15, and at two points in the build, 2026-11-15 and 2026-11-16; written for the author's review; `interfaces.md` v0.38) | no run becomes wrong; no `v2` result may pool with or reuse a `v1` run; the six `v1` runs stay valid as `v1` evidence, all `citable: no` |
 
 ---
 
@@ -2640,3 +2641,196 @@ configurations. 3′ is an arm of configuration 3, as the gate and MIXED are arm
   - Headline B's wording against 3 does not change.
   - **New frozen values:** the baseline set (3 and 3′), the slices and the slice rule.
 - **Invalidates:** none — no run. Nothing recorded used 3′ or sliced by workload.
+
+### ADR-035 — `v2` is the study corpus: nine departments, 25 policy documents, 2,759 queries, frozen with three floors missed and accepted
+**Decided (data)** · 2026-11-16 · the author, by approving the design of the trail below (2026-11-15) and at two points in the build (2026-11-15, 2026-11-16); written for the author's review · *amends ADR-002, ADR-011, ADR-012 and ADR-013 for `v2`; applies ADR-014 and ADR-015; super-plan.md item 6.0b; `data-card.md` (the `v2` section); `contracts/interfaces.md` §I (v0.38); `data/v2-freeze.json`; `experiments/scripts/dataset_profile.py`; trail `docs/work/2026-11-15-corpus-v2/`*
+
+`v2` is the corpus and workload of every later run. It holds `v1`'s 152 products and 12 policy documents byte for byte,
+and `v1`'s 1,274 queries with their split and fields (16 of them gain a product, R10 (v2)). It adds five departments, 13
+policy documents and 1,485 queries: **9 departments, 277 products, 25 policy documents, 997 chunks and 2,759 queries**
+(validation 1,385, test 1,374). `v1` and its six runs stay as they are. The embedder, chunking (256 / 40), retrieval
+(FLAT, COSINE, 768, `top_k` 5), the reference writer, the judge and δ are `v1`'s.
+
+- **The freeze record** is `data/v2-freeze.json` (frozen 2026-11-16 at commit `8cc631b`, tree clean).
+  - Snapshot digest `2d4cfd604a14ab89e347b8a9510874a546bbe1dde22dfe72f13991316e6fdbf0`, over 305 files (the 302 corpus
+    files and the three workload files).
+  - Chunk digest `1f57f6485f79c52888d662ead94119ba5f36c307e4f1d84485be9c5a1c17b12b` (997 chunks). Stored-vector digest
+    `369b7a29f60925630f7302e1ff30db12e21422b080407e5d92b2abb27f261b91`.
+  - Workload manifest sha256 `247c4d033933c3c89ac2ffdf69239560d84d6e680e68d83bf199c499d8ba8b71`. Probe-flags sha256
+    `f9fc195e156831c2b3878f04d7d5dc5e47d8daa592bc62ba9cdd98f58c6612f7`.
+  - `K` and the capacity `round(0.25 × K)`: whole file 2,759 and 690 (a gate figure, not a run file); **validation 1,385
+    and 346; test 1,374 and 344**.
+- **Who decided what.** The author: nine departments (2026-11-15); the unit merge and the three accepted shortfalls
+  (2026-11-16). The main session, under the author's delegation of 2026-11-15: the two changed numbers of condition 5,
+  R10's pair rule, the writer check on reused references, the three drops of the read of 60 and the probe-flag tools.
+  Each is in `design.md` §4 for the author's review.
+- **The five new departments:** cameras (`slr_camera_lenses`, `sports_&_action_video_cameras`), mattresses (`mattresses`,
+  `bed_frames`), gaming (`consoles`, `games`), tablets (`tablets`) and monitors (`monitors`, `video_projectors`).
+  - The nine leaf files are pinned by size and sha256 in `build_pqa.V2_NEW_LEAVES` and listed in `data-card.md`.
+  - The quota is 25 a department, ranked by `sha256("v2-item-6.0b:" + asin)`: 13 from the first leaf and 12 from the
+    second, 25 from the one leaf of tablets. No new leaf was short, so no fallback was used.
+  - The four `v1` departments keep their 38 products each, drawn as before (seed `v1-item-3.2:`; TVs 13 and headphones 25
+    by fallback step 1). `pqa-manifest-v2.json` is `117e9045…` and `pqa-selection-v2.json` is `a83c1726…`.
+- **How the five were chosen.** Nine candidates were listed in a fixed order before any probe (design §3.3). Each had to
+  pass ADR-011's eligibility rule unchanged (at least 25 eligible products), and then have a primary source for both its
+  return term and its warranty term.
+  - `printers` failed the first test (18 eligible). `wearables`, `apparel` and `home-security` passed it and failed the
+    second: their makers publish no warranty page.
+  - The candidates ran out with five departments. The author accepted nine departments, not the ten planned at the
+    opening (2026-11-15). Nothing was relaxed to reach ten.
+- **Breadth, as it is.** Seven of the nine departments are consumer electronics (all but furniture and mattresses), and
+  four of them (cameras, gaming, tablets, monitors) share one return term, 15 days (Best Buy). The author accepted this on
+  2026-11-15: the policy namespace is the policy document, so a shared term makes no cross-department hit, and changing a
+  retailer after the terms were seen would choose a source for its number. The `monitors` leaf mixes computer monitors and
+  baby monitors (8 and 5 of the 13 drawn), and ADR-011's rule does not see the difference.
+- **The policy set: 25 documents.** `v1`'s 12 byte for byte, and 13 new: 5 returns and 8 warranties, 572 to 710 words and
+  4 chunks each, written by `v1`'s rules W1–W9 from a term table only (`evidence/terms-v2.md`).
+  - Returns: cameras, gaming, tablets and monitors 15 days (Best Buy); mattresses 90 days (Target). Warranties: cameras
+    1 year (Vivitar); tablets 1 year (Microsoft); mattresses 10 years (Zoma), gaming 12 months (Nintendo) and monitors
+    1 year (Acer), each with a domestic and an international document, the second "not covered".
+  - So 7 families are split in all (`v1`'s 4 and the 3 new `region` pairs), and G5 is clean on 25 of 25. No new return
+    document is split: Best Buy's 15 % fee is not a `terms` form, and Target's "may be denied" is not a concrete term.
+  - One source is weak and flagged, as `v1`'s HP and Sony were: Acer's agreement is a file whose name dates it to 2014,
+    and it covers Acer products in general, not monitors by name.
+- **R10 (v2) to R13.** `rules-v2.md` is `v1`'s `rules.md` word for word (§1–§10, with `v1`'s own R10), then four rules.
+  It was committed at `79fcfe4` (2026-11-15 21:11:55 +07:00, sha256 `25856477…`), before the first sheet (21:12:59) and
+  the first import (21:16:50).
+  - **R10 (v2):** each of the 16 department-level laptops wordings names one laptops product, by `sha256("v2-R10:" +
+    qa_id)`. The two sides of a pair hash the smaller `qa_id`, so they share a product. They are the only `v1` queries
+    that change (their `question` and `product_id`).
+  - **R11:** a policy cell's wording is a real PQA question when one fits, and Claude writes it only when none does.
+  - **R12:** a new department's name swap goes to the same-leaf partner with the best title cosine whose record answers
+    with a different value (6 partners tried, 30 pairs a leaf).
+  - **R13:** three far paraphrases for each seed (`v1`: one), and two D questions for each eligible new product (`v1`: one
+    for every other product).
+  - The constants came from a dry count before any label: `R12_PARTNERS` 6, `R12_PAIRS_PER_LEAF` 30,
+    `V2_FAR_PARAPHRASES_PER_SEED` 3, `V2_D_PER_PRODUCT` 2, `V2_D_PRODUCT_STRIDE` 1. Two numbers of condition 5 changed
+    before any sheet: the total is 2,500–3,300 (nine departments, not ten), and the real-wording share is at least `v1`'s
+    57 of 171 (the planned half was never measured; `v1` reached 0.333).
+- **The workload.** 2,759 queries: `v1`'s 1,274 and 1,485 new, written by Claude (recorded as `claude-opus-5-5`) in the
+  three rounds of ADR-013 (`label` 1,695 tasks, `write` 1,446, `check` 1,761: 4,902 new rows, and the model layer holds
+  8,965 with `v1`'s 4,063).
+  - Every `v1` query keeps its split, `product_id`, `doc_ids`, `cluster_id`, `stratum` and `pair_of`, and its question
+    except the 16 of R10 (v2) (`evidence/v1-fields-diff.txt`). Every `v2` query has a `product_id`.
+  - Strata, validation (test): A 828 (831), B-within 212 (221), C 166 (151), D 153 (142), B-cross 26 (29). The floors A
+    400, B-within 150, C 100 and D 60 pass in both splits.
+  - On the new departments the check round dropped 18 spec seeds (with 82 spec queries and 17 swaps), 9 lookalikes, 8
+    natural pairs and 3 unanswerable seeds, and R12 dropped 106 pairs with no partner that answers differently.
+- **Three floors are missed, and are accepted as measured, not tuned** (the author, 2026-11-16; `evidence/floors.txt`,
+  `evidence/bcross-reach.md`).
+  - **B-cross:** 26 (validation) and 29 (test) against the floor of 50. `v1` has 11 and 11.
+  - **Reach:** 1 probe in each split sits at query cosine ≥ 0.85 with its partner. `floors` asks for min(20, the corpus
+    maximum), and the corpus maximum by title cosine is 4. The recount of that maximum in query cosine was dropped: it
+    needs an embed run and cannot add a probe.
+  - **Real wording:** 87 of 336 policy A and C queries are worded from a real PQA question, 0.259 (Wilson 95 % [0.215,
+    0.308]; validation 48 of 174, test 39 of 162), against `v1`'s 57 of 171, 0.333 ([0.267, 0.407]). The intervals
+    overlap. R11 was followed: only 10 of the 55 new ordinary cells have a fitting real question, and 87 is the most R11
+    allows.
+  - **Cause** (RCA, `design.md` §4). B-cross is low not because R2 was read strictly (not answerable 0.65 a candidate,
+    `v1` 0.69). More swaps give the same answer (145 same, 80 different; `v1` 10 and 13), fewer candidates are usable
+    (4.3 a pair, not 6), and the candidates of one pair fail together. Reach is low because a name swap moves a short
+    question's vector a lot (median cosine 0.76 in validation, 0.79 in test; `v1`'s 22 swaps reach 0).
+  - No constant moved. Raising `R12_PARTNERS` or `R12_PAIRS_PER_LEAF` after labels exist is barred by `rules-v2.md` §11,
+    and even every candidate (932 more labels) gives about 77 probes in all, not 100.
+  - 12 of the 33 new B-cross probes are near-copies (cosine ≥ 0.85) of one of their partner's own queries.
+- **The unit merge: a deviation from R12's text.** R12 puts a new probe "in the partner's unit". `v1`'s swaps stayed inside
+  one unit, but R12's partners come from the whole leaf, so 25 of the 33 new probes had their seed in the other split
+  (W2 stopped the build). The author chose option (e) of the RCA: for the new departments, `merge_swap_units` joins the
+  unit of each new name-swap probe with the unit of its seed before the split (union-find; the smallest unit id names
+  the group). 23 units took the ids of 12 groups. `v1` units never merge, so no `v1` query changes split.
+  `rules-v2.md` is committed and not edited: this entry is the record of the deviation. Not taken: (a) the probe in its
+  seed's unit (B-cross 22 and 33, but 9 moved probes sit at cosine ≥ 0.85 with a same-product query in the other split,
+  a silent leak); (b) dropping the crossing probes (16 and 14).
+- **The read of 60 and its drops.** A fresh Claude agent marked 60 rows (7 from each of the first six departments in hash
+  order, 6 from the other three). 4 of 60 break their rule and 1 is not a shopper's question (`evidence/read-60.md`).
+  - Three of the four are far paraphrases of new departments that keep the seed's word order. They are dropped after the
+    split (`V2_READ_DROPS`), so no other query changes split. This **deviates from `rules-v2.md` §13**, which says "written
+    again": the import never overwrites and a `blind` key is bound to its query id, so a rewrite is not possible without
+    editing the append-only layer.
+  - The fourth is a `v1` lookalike that changed more than a few words (R5). It is in `v1`'s frozen workload and is kept:
+    its label is right, and it is a weaker trap, not a wrong one.
+  - No count is wrong because of them: a stratum comes from the measured cosine, not from the kind `far`, so a close
+    "far" paraphrase lands in A. **3 of the 12 far-kind rows in the sample break** (0.25, Wilson [0.089, 0.532]). That is
+    an estimate for the far-kind rows nobody read, not a fixed rate.
+- **The check round was not fully blind.** A swap line shows the first product's pass-1 seed answer (R6's design, as in
+  `v1`). Where that product's own `blind` tasks came on a later sheet, the writer had already seen that answer. The
+  labeller is the same model family as the writer, so it is not an independent labeller (ADR-013). The writer's judgment
+  calls and the rulings on them are in `evidence/writer-calls.md`.
+- **The two reads are not independent.** The policy read (done condition 4) and the read of 60 (condition 6) were each
+  done by a Claude agent with no build context, but the same model family wrote the documents and the queries. The author
+  read none of the 13 new documents and none of the sample (the author's decision, 2026-11-15). For `v1` the author read
+  and approved all 12 policy documents (ADR-012), so the "author's read" half of G5 is a Claude read for the new ones.
+  Neither read can show that Claude reads a rule wrongly in the same way each time.
+  - The policy read made 22 finding lines. 3 were fixed (two in the mattresses return, one in the monitors international
+    warranty). The rest were answered, because a `v1` document says the same, and changing text only to move the support
+    gate's score on a pair would break W8 (`evidence/policy-read.md`).
+- **G1 passes, with no allowance.** Two gate runs from fresh ingests agree on every count and digest. Only
+  `stage2_seconds` differs (246.4 s and 248.7 s). Each had 113 memory readings, none off green. G2, G3, G4, G5, W and S
+  pass. **G1 is 69 pairs inside a split (validation 40, test 29) against the floor of 50**, so ADR-014's allowance, which
+  is pinned to `v1`'s digest, is not used and no code was written for it. 26 more pairs sit across the splits and are not
+  gated. The threshold is the same 50, as ADR-015 asked, and `known_failures` in the freeze record is empty. `v1`'s G1
+  failure stays `v1`'s finding in the thesis (`evidence/gate-compare.txt`).
+- **The probe flags** are a recorded measurement, not a gate, but `corpus-freeze` pins their sha256, so the freeze needs
+  them (design §4: step 6.5 was refused until they existed). They come from trail copies of `v1`'s two tools with
+  `--dataset v1|v2` (`evidence/scripts/evidence_spans_v2.py`, `probe_checks_v2.py`); `v1`'s trail is not edited.
+  - Golden: with `--dataset v1` the copies write `v1`'s spans byte for byte and a flag file whose sha256 is `0e6745e3…`,
+    equal to `data/v1-freeze.json`'s.
+  - For `v2`: 488 probes and 488 flags. 124 share a chunk with the partner, 132 are disjoint and 232 have no span by
+    design (policy cells, as in `v1`).
+- **References.** The pinned writer (`qwen3.5:4b-q4_K_M`, `reference-writer-v1.json`) is unchanged. The validation set has
+  1,385 references, one for each query of the file. **606** are `v1`'s answer files copied byte for byte: the `qa_id`,
+  question, `product_id` and gold documents are equal, and all 606 files are equal (`evidence/reuse.txt`). The writer
+  wrote the rest. The 16 R10 rows changed their question and `product_id`, so they were written again (9 of them got
+  `v1`'s text, and count as not copied). The test set has 1,374 references, all written new (`v1` has no test set).
+  Both sets equal `K`, and `make judge-gold-check` passes on both. Both were written under yellow memory pressure,
+  which the writer's output does not depend on (temperature 0, a fixed seed); the author kept them (trail §4).
+- **The noise floor is assumed, not measured.** ADR-026's floor (false alarm 7 of 52, miss 7 of 27) was measured on `v1`
+  cost-run hits (`citable: no`). Using it on `v2` assumes the judge errs at the same rates on the new departments. The
+  report must say so.
+- **The update set (RQ3).** Its 20 edits do not change: they sit on `v1` chunks that exist unchanged in `v2`. The retrieval
+  pool is larger now, so `make update-set-probe` runs again on `v2`: every edited chunk must still be retrieved by at least
+  5 clusters, or the shortfall is listed here.
+  - Result (2026-11-16, on the 1,385 `v2` validation queries): all 20 edited chunks are retrieved by at least 5
+    clusters; no shortfall. The margin is thinner than on `v1`: five chunks sit at exactly 5 (`v1`: three), and the
+    policy chunks lose clusters to the new policy documents (for example `policy-warranty-phones-domestic#chunk-0`,
+    8 → 5). The counter reproduces item 4.4's `v1` result on its own probe (20 of 20). Trail evidence
+    `update-set-probe.txt`, `update-set-clusters-v1.txt`.
+- **Rationale.** The supervisor asked for a longer and wider dataset (super-plan.md item 6.0b). ADR-015 left a `v2` to the
+  author and the supervisor and said its ADR must give the reason, keep `v1`'s finding in the thesis and apply the same G1
+  threshold of 50. This entry does the three. `v2` is built beside `v1` by the same tools, driven by one profile module
+  (`--dataset v1|v2`, default `v1`), so every `v1` test still sees `v1` and `v1`'s files are unchanged (`shasum -c` against
+  `evidence/v1-hashes.txt`).
+- **Alternatives.**
+  - **Edit `v1` in place.** Not taken: it would change six manifests' digests and the tests that pin `v1`, and leave
+    nothing to compare.
+  - **Stay on `v1`.** Not taken: the supervisor asked for a longer and wider dataset.
+  - **Ten departments.** Not reachable: the nine candidates of the fixed order ran out, and the author accepted nine.
+  - **Meet the three floors** by raising R12's constants, or by placing a probe in its seed's unit. Not taken: the first
+    is barred after labels, the second leaks across the split, and a floor is not tuned to pass (the author, 2026-11-16).
+  - **Have the author read the new documents and the sample.** Not done: the author's decision, 2026-11-15.
+- **Consequences.**
+  - **No `v2` number pools with a `v1` number.** Retrieval also changes: a `v1` query now competes with about 150 more
+    products' chunks (ADR-020 and ADR-021 apply as before), so it can retrieve differently.
+  - **B-cross is thin.** 26 and 29 records, and 1 a split reaches cosine 0.85 with its partner, so B-cross is labelled by
+    construction, as ADR-013 said of `v1`. Intervals on it will be wide.
+  - **Less real wording in policy queries than `v1`** (0.259 against 0.333). The headline by `origin` stays a
+    pre-registered row (ADR-013's A3), so the effect shows.
+  - **The sweep is longer.** `K` more than doubles (622 and 652 to 1,385 and 1,374), so the sweep takes more than twice as
+    long (design §2 estimated 2.5 times, at about 1,500 a split).
+  - **Redis holds `v2`** after the freeze. A `v1` run starts with `DATASET_VERSION=v1 make ingest` and
+    `make corpus-index-check`.
+  - **Binds forward,** as ADR-015 said of `v1`: after this freeze, a change to a `v2` corpus or workload file, the rules,
+    the split or `K` needs a new `dataset_version` and an ADR. `make corpus-verify DATASET_VERSION=v2` checks the freeze.
+  - **The pins.** `point_metrics.py` gains the two `v2` names in `SPLIT_FILES`. The counting does not change (the cost
+    run still gives 22 / 80 / 94, 0.1971), but its sha256 moves, so Entry 19 of `preregistration.md` (step 9.5, written
+    after this entry) records the `v2` digest, `K`, the capacity and the new hash before item 6.2's first run. The
+    Makefile's default `DATASET_VERSION` moves to `v2` at step 9.4.
+  - **New frozen values:** the `v2` snapshot, chunk and vector digests, the workload manifest and probe-flags hashes, `K`
+    and the capacities above, the departments, the quota and its seed, the 25 policy documents, R10 (v2) to R13 with their
+    constants, and the three accepted shortfalls. **Unchanged:** the models, chunking, retrieval, the reference writer and
+    judge, the generator prompt, δ, `τ_s`, the correction, the τ grid and the five configurations.
+- **Invalidates:** none becomes wrong, but no `v2` result may pool with or reuse a `v1` run. These six stay valid as `v1`
+  evidence, identified by their snapshot digest (`a5708fef…`): `2026-11-01T21-17-56_cfg4_judgecost`,
+  `2026-11-14T01-11-00_cfg4_scope-off`, `2026-11-14T01-11-46_cfg4_scope-off`, `2026-11-14T01-43-29_cfg4_scope-off`,
+  `2026-11-14T02-18-25_cfg4_scope-on` and `2026-11-15T01-25-39_cfg4_gate-on-explore`. All six are `citable: no`, so no
+  citable run is lost. Entries 8 and 15–17 of `preregistration.md` describe `v1`.
