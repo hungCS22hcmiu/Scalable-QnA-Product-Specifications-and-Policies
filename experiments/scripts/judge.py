@@ -40,6 +40,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import corpus_gate
+import dataset_profile
 import judge_references as refs
 import run_manifest
 import yaml
@@ -61,7 +62,7 @@ PRESSURE_STOP = 4  # macOS critical (CLAUDE.md, ADR-014)
 PRESSURE_EVERY = 50
 PROGRESS_EVERY = 25
 SHA256_NAME = re.compile(r"^[0-9a-f]{64}$")
-WORKLOAD_SPLIT = re.compile(r"workload-v1-(validation|test)\.json$")
+WORKLOAD_SPLIT = re.compile(r"workload-v(1|2)-(validation|test)\.json$")
 
 # A call into Ollama: (path, body or None) -> the JSON reply. A GET when body is None.
 Ollama = Callable[[str, dict | None], dict]
@@ -399,7 +400,7 @@ def run(
     run_id: str,
     *,
     results_dir: Path = RESULTS_DIR,
-    refs_root: Path = refs.REFERENCES_DIR,
+    refs_root: Path | None = None,
     judge_path: Path = JUDGE_CFG,
     writer_path: Path = WRITER_CFG,
     prereg_path: Path = PREREGISTRATION,
@@ -411,6 +412,9 @@ def run(
 
     Everything that can refuse does so before the first judge call. The output goes to `judge.partial/`
     (one row per verdict key, flushed as it is made) and is renamed to `judge/` after the last step.
+
+    The references come from `refs_root`, or, with none given, from the references folder of the
+    dataset the manifest names (`experiments/references` for v1, `.../v2` for v2).
     """
     started = time.monotonic()
     run_dir = Path(results_dir) / run_id
@@ -423,8 +427,16 @@ def run(
     manifest = yaml.safe_load(manifest_path.read_text())
     split = WORKLOAD_SPLIT.search(str((manifest.get("workload") or {}).get("file", "")))
     if split is None:
-        raise JudgeRefused("the manifest's workload file is not a v1 split file")
-    refs_dir = Path(refs_root) / split.group(1)
+        raise JudgeRefused("the manifest's workload file is not a v1 or v2 split file")
+    file_version = f"v{split.group(1)}"
+    named = (manifest.get("corpus") or {}).get("dataset_version") or file_version
+    if named != file_version:
+        raise JudgeRefused(
+            f"the manifest names corpus {named!r} but its workload file is {file_version}'s"
+        )
+    if refs_root is None:
+        refs_root = dataset_profile.profile(file_version).references_dir
+    refs_dir = Path(refs_root) / split.group(2)
     try:
         ref_version = json.loads((refs_dir / "version.json").read_text())
         index_bytes = (refs_dir / "index.jsonl").read_bytes()

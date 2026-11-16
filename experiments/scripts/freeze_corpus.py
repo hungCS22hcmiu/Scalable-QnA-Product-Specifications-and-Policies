@@ -32,6 +32,7 @@ from pathlib import Path
 
 import build_pqa
 import corpus_gate
+import dataset_profile
 import select_pqa
 
 REPO_ROOT = corpus_gate.REPO_ROOT
@@ -78,21 +79,28 @@ class Paths:
     files_from: (
         Path  # run 1's report: the gitignored per-file list, if it is still there
     )
+    version: str = VERSION  # the dataset version these paths belong to (item 6.0b)
 
 
-def default_paths(repo: Path = REPO_ROOT) -> Paths:
-    data = repo / "data"
-    gate = data / "v1-draft" / "gate"
+def default_paths(repo: Path = REPO_ROOT, dataset: str = VERSION) -> Paths:
+    """The paths of one dataset version under `repo`, from its profile (item 6.0b)."""
+    prof = dataset_profile.profile(dataset)
+
+    def under(path: Path) -> Path:
+        return repo / path.relative_to(dataset_profile.REPO_ROOT)
+
+    gate = under(prof.draft_dir) / "gate"
     return Paths(
-        selection=data / "pqa-selection.json",
-        draft_dir=data / "v1-draft",
-        policies_dir=data / "policies-v1",
-        corpus_dir=data / VERSION,
-        workload=data / f"workload-{VERSION}.json",
-        manifest=data / "workload-manifest.json",
-        record=data / f"{VERSION}-freeze.json",
+        selection=under(prof.selection),
+        draft_dir=under(prof.draft_dir),
+        policies_dir=under(prof.policy_dir),
+        corpus_dir=under(prof.corpus_dir),
+        workload=under(prof.workload_manifest).with_name(f"{prof.workload_stem}.json"),
+        manifest=under(prof.workload_manifest),
+        record=under(prof.freeze),
         probe_flags=gate / "probe-flags.json",
         files_from=gate / "run1" / "report.json",
+        version=prof.version,
     )
 
 
@@ -121,7 +129,7 @@ def plan_assembly(p: Paths) -> list[tuple[str, bytes]]:
     """
     if p.record.exists():
         raise Refusal(
-            f"{p.record.name} exists: v1 is frozen. A different corpus is a different "
+            f"{p.record.name} exists: {p.version} is frozen. A different corpus is a different "
             "dataset_version."
         )
     try:
@@ -138,10 +146,23 @@ def plan_assembly(p: Paths) -> list[tuple[str, bytes]]:
             f"{len(products)} product file(s); the selection manifest names "
             f"{selection['outputs']['products']}"
         )
-    if len(policies) != EXPECTED_POLICIES:
-        problems.append(
-            f"{len(policies)} policy document(s); {EXPECTED_POLICIES} expected"
-        )
+    if p.version == VERSION:
+        if len(policies) != EXPECTED_POLICIES:
+            problems.append(
+                f"{len(policies)} policy document(s); {EXPECTED_POLICIES} expected"
+            )
+    else:
+        # `v2` holds `v1`'s documents and at least a return and a warranty document for each new
+        # department (done condition 4), so the least it may hold is derived, not fixed.
+        prof = dataset_profile.profile(p.version)
+        new_departments = {s.department for s in prof.leaves} - {
+            s.department for s in build_pqa.LEAVES
+        }
+        least = EXPECTED_POLICIES + 2 * len(new_departments)
+        if len(policies) < least:
+            problems.append(
+                f"{len(policies)} policy document(s); at least {least} expected"
+            )
 
     files: list[tuple[str, bytes]] = []
     kinds: Counter[str] = Counter()
@@ -245,7 +266,7 @@ def cmd_check_index(p: Paths, client=None, base_url: str | None = None) -> int:
     result = corpus_gate.index_check(
         client or store.get_redis_client(),
         p.corpus_dir,
-        VERSION,
+        p.version,
         base_url or config.OLLAMA_BASE_URL,
         recorded_vector_digest=record["stored_vector_digest"] if record else None,
         recorded_model_digest=record["embedding"]["digest"] if record else None,
@@ -254,8 +275,8 @@ def cmd_check_index(p: Paths, client=None, base_url: str | None = None) -> int:
         for line in result.failures:
             print(f"[FAIL] {line}")
         print(
-            f"\nThe index in Redis is not the {VERSION} corpus. Re-ingest it "
-            f"(DATASET_VERSION={VERSION} make ingest) and check again."
+            f"\nThe index in Redis is not the {p.version} corpus. Re-ingest it "
+            f"(DATASET_VERSION={p.version} make ingest) and check again."
         )
         return 1
     if record:
@@ -269,7 +290,7 @@ def cmd_check_index(p: Paths, client=None, base_url: str | None = None) -> int:
             "digest and the model digest are not compared (no freeze record yet: measured)"
         )
     print(
-        f"[PASS] the index is the {VERSION} corpus: {result.chunk_count} chunks; {checked}"
+        f"[PASS] the index is the {p.version} corpus: {result.chunk_count} chunks; {checked}"
     )
     return 0
 
@@ -346,7 +367,7 @@ def consistency_problems(name: str, r: dict) -> list[str]:
     )
 
 
-def run_problems(name: str, r: dict) -> list[str]:
+def run_problems(name: str, r: dict, version: str = VERSION) -> list[str]:
     """Why one run's report cannot be frozen. The gate's own pass or fail is one reason among
     several: a pass on the wrong index, a dirty tree or a yellow reading is still not a freeze."""
     missing = [k for k in REQUIRED_REPORT_KEYS if k not in r]
@@ -360,9 +381,9 @@ def run_problems(name: str, r: dict) -> list[str]:
         ]
 
     out = []
-    if r["dataset"] != VERSION:
+    if r["dataset"] != version:
         out.append(
-            f"{name}: the report is for dataset {r['dataset']!r}, not {VERSION!r}"
+            f"{name}: the report is for dataset {r['dataset']!r}, not {version!r}"
         )
     if not r["passed"]:
         reasons = accepted_failure_problems(r)
@@ -452,7 +473,7 @@ def recompute_problems(p: Paths, r1: dict) -> list[str]:
         out.append(
             f"{len(per_file)} file(s) are covered now; run 1 covered {len(r1['files'])}"
         )
-    chunk, count = corpus_gate.chunk_digest(p.corpus_dir, VERSION)
+    chunk, count = corpus_gate.chunk_digest(p.corpus_dir, p.version)
     if (chunk, count) != (r1["chunk_digest"], r1["chunk_count"]):
         out.append(
             "the corpus now chunks to a different chunk digest than run 1 reported"
@@ -476,7 +497,7 @@ def build_record(
     stats = r1["statistics"]
     return {
         "freeze_version": FREEZE_VERSION,
-        "dataset_version": VERSION,
+        "dataset_version": p.version,
         "frozen_on": today.isoformat(),
         "git_commit": r1["git"]["commit"],
         "snapshot_digest": r1["snapshot_digest"],
@@ -566,8 +587,10 @@ def cmd_freeze(
     r1, r2 = load_report(run1), load_report(run2)
     problems = []
     if p.record.exists():
-        problems.append(f"{p.record.name} exists: v1 is already frozen")
-    problems += run_problems("run 1", r1) + run_problems("run 2", r2)
+        problems.append(f"{p.record.name} exists: {p.version} is already frozen")
+    problems += run_problems("run 1", r1, p.version) + run_problems(
+        "run 2", r2, p.version
+    )
     notes: list[str] = []
     if not problems:  # compare and recompute only reports that are whole
         compared, notes = compare_runs(r1, r2)
@@ -591,7 +614,7 @@ def cmd_freeze(
     with p.record.open("x") as f:  # "x": written once
         f.write(json.dumps(record, indent=2) + "\n")
 
-    print(f"froze {VERSION}: {p.record.name} written")
+    print(f"froze {p.version}: {p.record.name} written")
     print(
         f"  snapshot digest : {record['snapshot_digest']}  ({record['file_count']} files)"
     )
@@ -698,7 +721,7 @@ def cmd_verify(p: Paths, ollama_get=None, base_url: str | None = None) -> int:
 
     # 2. the chunks
     try:
-        chunk, count = corpus_gate.chunk_digest(p.corpus_dir, VERSION)
+        chunk, count = corpus_gate.chunk_digest(p.corpus_dir, p.version)
     except (OSError, ValueError, KeyError) as e:
         chunk, count = "", 0
         failures.append(f"the corpus cannot be chunked ({type(e).__name__})")
@@ -767,7 +790,7 @@ def cmd_verify(p: Paths, ollama_get=None, base_url: str | None = None) -> int:
     if failures:
         return 1
     print(
-        f"[PASS] {VERSION} still matches {p.record.name}: {record['file_count']} files, "
+        f"[PASS] {p.version} still matches {p.record.name}: {record['file_count']} files, "
         f"{record['chunk_count']} chunks, the embedding model and the retrieval config"
     )
     return 0
@@ -776,6 +799,12 @@ def cmd_verify(p: Paths, ollama_get=None, base_url: str | None = None) -> int:
 # =================================================================================================
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    ap.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the version whose corpus, record and drafts these commands use (default v1)",
+    )
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("assemble", help="data/v1/ from the drafts and the policy documents")
     sub.add_parser("check-index", help="is the index in Redis the corpus on disk?")
@@ -795,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
-    p = default_paths()
+    p = default_paths(dataset=args.dataset)
     overrides = {}
     if getattr(args, "probe_flags", None):
         overrides["probe_flags"] = args.probe_flags

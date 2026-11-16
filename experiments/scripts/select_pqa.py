@@ -48,6 +48,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import build_pqa
+import dataset_profile
 
 REPO_ROOT = build_pqa.REPO_ROOT
 DRAFT_DIR = REPO_ROOT / "data" / "v1-draft"  # gitignored
@@ -122,6 +123,14 @@ QUOTA = {
     "over-ear_headphones": 25,
 }
 SEED = "v1-item-3.2"
+
+# --- Item 6.0b (docs/work/2026-11-15-corpus-v2/design.md 3.3): the leaves `v2` adds -----------------
+# The six `v1` leaves keep SEED and QUOTA, so `v2`'s draw on them is `v1`'s draw. Each new leaf is
+# ranked by sha256("v2-item-6.0b:" + asin). A new department takes 25 products, split over its
+# leaves in leaf order, the first leaf taking the odd one (13 and 12). A short leaf triggers `v1`'s
+# pre-registered fallback step 1: the other leaf of the department fills the gap.
+V2_SEED = "v2-item-6.0b"
+V2_DEPARTMENT_QUOTA = 25
 AUDIT_ANSWERABLE, AUDIT_UNANSWERABLE = 15, 10  # per department
 
 # The probe's two pool rules, counted on the same pass (design §2.6). `capped` is
@@ -143,6 +152,35 @@ PROBE_PINS = {
         "over-ear_headphones": 399,
         "chairs": 796,
         "home_office_desks": 339,
+    },
+}
+
+# The new leaves' pool counts, taken by the department probes of 2026-11-15 (the same `tally`, run
+# before the leaves were pinned: evidence/department-probe.md). Beside PROBE_PINS, which stays the six
+# `v1` leaves' and is not edited. `--dataset v2` checks both, so a later change in the filters shows
+# as a miss on the new leaves too.
+V2_PROBE_PINS = {
+    "capped": {
+        "slr_camera_lenses": 536,
+        "sports_&_action_video_cameras": 234,
+        "mattresses": 580,
+        "bed_frames": 413,
+        "consoles": 255,
+        "games": 2943,
+        "tablets": 723,
+        "monitors": 650,
+        "video_projectors": 347,
+    },
+    "adr002": {
+        "slr_camera_lenses": 406,
+        "sports_&_action_video_cameras": 154,
+        "mattresses": 316,
+        "bed_frames": 260,
+        "consoles": 155,
+        "games": 2314,
+        "tablets": 505,
+        "monitors": 529,
+        "video_projectors": 176,
     },
 }
 
@@ -437,12 +475,18 @@ def pool_lines(doc_id: str, ev: Evaluated) -> list[dict]:
     return out
 
 
-def rank(asin: str) -> str:
-    return hashlib.sha256(f"{SEED}:{asin}".encode()).hexdigest()
+def rank(asin: str, seed: str | None = None) -> str:
+    return hashlib.sha256(f"{SEED if seed is None else seed}:{asin}".encode()).hexdigest()
 
 
-def draw(eligible: dict[str, list[str]], quota: dict[str, int]) -> dict[str, list[str]]:
-    """Design §2.3: per leaf, the first quota[leaf] asins by sha256(seed:asin)."""
+def draw(
+    eligible: dict[str, list[str]],
+    quota: dict[str, int],
+    seeds: dict[str, str] | None = None,
+) -> dict[str, list[str]]:
+    """Design §2.3: per leaf, the first quota[leaf] asins by sha256(seed:asin). `seeds` names the seed
+    of a leaf that does not use SEED (the new leaves of `v2`, item 6.0b); no entry means SEED."""
+    seeds = seeds or {}
     short = [leaf for leaf, n in quota.items() if len(eligible.get(leaf, [])) < n]
     if short:
         detail = ", ".join(
@@ -453,7 +497,66 @@ def draw(eligible: dict[str, list[str]], quota: dict[str, int]) -> dict[str, lis
             f"too few eligible products in {', '.join(short)} ({detail}). The rule is not relaxed "
             f"here: only the author applies the pre-registered fallback (design §2.3)."
         )
-    return {leaf: sorted(eligible[leaf], key=rank)[: quota[leaf]] for leaf in quota}
+    return {
+        leaf: sorted(eligible[leaf], key=lambda asin, leaf=leaf: rank(asin, seeds.get(leaf)))[
+            : quota[leaf]
+        ]
+        for leaf in quota
+    }
+
+
+def v2_quota(new_leaves: tuple[build_pqa.LeafSpec, ...]) -> dict[str, int]:
+    """`QUOTA` for the six `v1` leaves, and V2_DEPARTMENT_QUOTA per new department split over its
+    leaves in leaf order, the first leaf taking the odd product (13 and 12; one leaf takes 25)."""
+    quota = dict(QUOTA)
+    by_department: dict[str, list[str]] = defaultdict(list)
+    for spec in new_leaves:
+        by_department[spec.department].append(spec.leaf)
+    for leaves in by_department.values():
+        base, extra = divmod(V2_DEPARTMENT_QUOTA, len(leaves))
+        for i, leaf in enumerate(leaves):
+            quota[leaf] = base + (1 if i < extra else 0)
+    return quota
+
+
+def v2_seeds(new_leaves: tuple[build_pqa.LeafSpec, ...]) -> dict[str, str]:
+    """The seed of each new leaf. The six `v1` leaves are absent: they rank by SEED."""
+    return {spec.leaf: V2_SEED for spec in new_leaves}
+
+
+def v2_pins() -> dict[str, dict[str, int]]:
+    """`v1`'s pins for the six `v1` leaves, and V2_PROBE_PINS for the new ones."""
+    return {pool: {**PROBE_PINS[pool], **V2_PROBE_PINS[pool]} for pool in PROBE_PINS}
+
+
+def fill_short_leaves(
+    quota: dict[str, int],
+    eligible: dict[str, int],
+    new_leaves: tuple[build_pqa.LeafSpec, ...],
+) -> tuple[dict[str, int], tuple[str, ...]]:
+    """Fallback step 1 (design 3.3) on the new leaves: in a department of two leaves, a leaf with
+    fewer eligible products than its quota gives the shortfall to the other, if the other has them.
+    Anything else (both short, the other cannot take it, one leaf, three or more) is left as it is,
+    so `draw` stops and names the leaf: a case the pre-registration does not cover is the
+    author's, never guessed. Returns the new quota and one note per move, as FALLBACK_APPLIED."""
+    by_department: dict[str, list[str]] = defaultdict(list)
+    for spec in new_leaves:
+        by_department[spec.department].append(spec.leaf)
+    out = dict(quota)
+    notes = []
+    for leaves in by_department.values():
+        if len(leaves) != 2:
+            continue
+        first, second = leaves
+        for short, other in ((first, second), (second, first)):
+            gap = quota[short] - eligible.get(short, 0)
+            if gap <= 0 or eligible.get(other, 0) < quota[other] + gap:
+                continue
+            out[short] -= gap
+            out[other] += gap
+            notes.append(f"step 1: {short} gives its shortfall of {gap} to {other}")
+            break
+    return out, tuple(notes)
 
 
 # =================================================================================================
@@ -694,6 +797,7 @@ def build_selection(
     outputs: dict,
     fallback: tuple[str, ...] = (),
     chunker_info: dict | None = None,
+    extra_rule: dict | None = None,
 ) -> dict:
     """Counts and digests only. Every string is a name, a digest, a regex source, the seed or a
     fixed label (the tests check it against an allow-list)."""
@@ -768,6 +872,7 @@ def build_selection(
             "stop_words_sha256": _sha256_bytes(" ".join(sorted(STOP)).encode()),
             "probe_pins": pins,
             "fallback_applied": list(fallback),
+            **(extra_rule or {}),
         },
         "generic": {
             leaf: {
@@ -877,10 +982,13 @@ def select(
     pins: dict[str, dict[str, int]] | None = None,
     chunker: Callable[[dict], tuple[int, int]] | None = None,
     fallback: tuple[str, ...] | None = None,
+    new_leaves: tuple[build_pqa.LeafSpec, ...] = (),
 ) -> int:
     """Run the selection. Returns 0, or 2 if a stop tripped. Any other exception propagates.
 
-    With no `quota`, the real QUOTA and the fallback steps applied to it are used and recorded."""
+    With no `quota`, the real QUOTA and the fallback steps applied to it are used and recorded.
+    `new_leaves` (item 6.0b, `v2`) are ranked by V2_SEED, not SEED, and a short one is filled by
+    fallback step 1 (fill_short_leaves) before the draw; with none, nothing changes."""
     if fallback is None:
         fallback = FALLBACK_APPLIED if quota is None else ()
     quota = QUOTA if quota is None else quota
@@ -901,7 +1009,20 @@ def select(
         if manifest_path.read_bytes() != consumed:
             raise SelectionStop(f"{manifest_path} changed while the interim was being read")
         build_pqa.verify_interim(json.loads(consumed), interim_dir)
-        chosen = draw({leaf: sorted(t.eligible) for leaf, t in tallies.items()}, quota)
+        seeds = v2_seeds(new_leaves)
+        extra_rule = None
+        if new_leaves:
+            nominal = {spec.leaf: quota[spec.leaf] for spec in new_leaves}
+            quota, moves = fill_short_leaves(
+                quota, {leaf: len(t.eligible) for leaf, t in tallies.items()}, new_leaves
+            )
+            fallback = (*fallback, *moves)
+            extra_rule = {
+                "seed_new_leaves": V2_SEED,
+                "new_leaves": [spec.leaf for spec in new_leaves],
+                "quota_preregistered": {**QUOTA_PREREGISTERED, **nominal},
+            }
+        chosen = draw({leaf: sorted(t.eligible) for leaf, t in tallies.items()}, quota, seeds)
         work.mkdir(parents=True)
         records, outputs = write_outputs(work, tallies, chosen, generic)
         chunker_info = None if chunker else describe_default_chunker()
@@ -917,6 +1038,7 @@ def select(
             outputs,
             fallback,
             chunker_info,
+            extra_rule,
         )
         data = _canonical(selection) + b"\n"
         (work / "selection.json").write_bytes(data)
@@ -1177,16 +1299,28 @@ def score_audit(selection_path: Path, draft_dir: Path, sheet_path: Path, out_pat
 # =================================================================================================
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("--manifest", type=Path, default=build_pqa.MANIFEST_PATH)
-    parser.add_argument("--interim-dir", type=Path, default=build_pqa.INTERIM_DIR)
-    parser.add_argument("--draft-dir", type=Path, default=DRAFT_DIR)
-    parser.add_argument("--selection", type=Path, default=SELECTION_PATH)
+    parser.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the paths and quota of this version (default v1); a path flag below still wins",
+    )
+    parser.add_argument("--manifest", type=Path, default=None)
+    parser.add_argument("--interim-dir", type=Path, default=None)
+    parser.add_argument("--draft-dir", type=Path, default=None)
+    parser.add_argument("--selection", type=Path, default=None)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true", help="hash the outputs against the manifest")
     mode.add_argument("--audit-sheet", action="store_true", help="write the blind audit sheet")
     parser.add_argument("--force", action="store_true", help="--audit-sheet: overwrite marks")
     mode.add_argument("--audit-score", type=Path, metavar="OUT", help="score the marked sheet into OUT")
     args = parser.parse_args(argv)
+    # An explicit path flag wins; the rest come from the profile (item 6.0b).
+    prof = dataset_profile.profile(args.dataset)
+    args.manifest = args.manifest or prof.pqa_manifest
+    args.interim_dir = args.interim_dir or prof.interim_dir
+    args.draft_dir = args.draft_dir or prof.draft_dir
+    args.selection = args.selection or prof.selection
     sheet = args.draft_dir / AUDIT_SHEET
     if args.verify:
         try:
@@ -1200,7 +1334,20 @@ def main(argv: list[str] | None = None) -> int:
         return write_audit_sheet(args.selection, args.draft_dir, sheet, force=args.force)
     if args.audit_score:
         return score_audit(args.selection, args.draft_dir, sheet, args.audit_score)
-    return select(args.manifest, args.interim_dir, args.draft_dir, args.selection)
+    if args.dataset == dataset_profile.DEFAULT_DATASET:
+        return select(args.manifest, args.interim_dir, args.draft_dir, args.selection)
+    # Not `v1`: the quota is the profile's. The fallback recorded starts as `v1`'s, because `v2`'s draw on
+    # the six `v1` leaves is `v1`'s draw; the new leaves add their own (V2_SEED, V2_PROBE_PINS, step 1).
+    return select(
+        args.manifest,
+        args.interim_dir,
+        args.draft_dir,
+        args.selection,
+        quota=prof.quota,
+        pins=v2_pins(),
+        fallback=FALLBACK_APPLIED,
+        new_leaves=prof.leaves[len(build_pqa.LEAVES) :],
+    )
 
 
 if __name__ == "__main__":

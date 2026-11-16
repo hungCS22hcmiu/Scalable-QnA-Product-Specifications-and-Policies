@@ -35,6 +35,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import build_pqa
+import dataset_profile
 import select_pqa
 from corpus_gate import CONDITION_AXES, check_g5, condition_hits
 
@@ -89,7 +90,15 @@ def _word_in(word: str, text: str) -> bool:
 # =================================================================================================
 # Schema (P3)
 # =================================================================================================
-def check_schema(records: list[dict]) -> list[str]:
+def check_schema(
+    records: list[dict],
+    departments: tuple[str, ...] | None = None,
+    condition_axes: dict | None = None,
+) -> list[str]:
+    """`departments` and `condition_axes` are the dataset's (item 6.0b); `None` is `v1`'s."""
+    departments = DEPARTMENTS if departments is None else departments
+    condition_axes = CONDITION_AXES if condition_axes is None else condition_axes
+    axis_names = tuple(a for a in condition_axes if a != "kind")
     problems = []
     for r in records:
         doc_id = r.get("doc_id", "<no doc_id>")
@@ -98,17 +107,17 @@ def check_schema(records: list[dict]) -> list[str]:
             problems.append(f"{doc_id}: fields — missing {sorted(missing)}, extra {sorted(extra)}")
         if not str(doc_id).startswith("policy-"):
             problems.append(f"{doc_id}: not a policy- record; this folder holds policies only")
-        if r.get("category") not in DEPARTMENTS:
-            problems.append(f"{doc_id}: category {r.get('category')!r} is not one of {DEPARTMENTS}")
+        if r.get("category") not in departments:
+            problems.append(f"{doc_id}: category {r.get('category')!r} is not one of {departments}")
         if r.get("policy_kind") not in POLICY_KINDS:
             problems.append(f"{doc_id}: policy_kind {r.get('policy_kind')!r} is not one of {POLICY_KINDS}")
         cond = r.get("condition")
         if cond is not None:
             if not isinstance(cond, dict) or set(cond) != {"axis", "value"}:
                 problems.append(f"{doc_id}: condition must be null or {{axis, value}}, got {cond!r}")
-            elif cond["axis"] not in CONDITION_AXIS_NAMES:
-                problems.append(f"{doc_id}: condition axis {cond['axis']!r} is not one of {CONDITION_AXIS_NAMES}")
-            elif cond["value"] not in CONDITION_AXES[cond["axis"]]:
+            elif cond["axis"] not in axis_names:
+                problems.append(f"{doc_id}: condition axis {cond['axis']!r} is not one of {axis_names}")
+            elif cond["value"] not in condition_axes[cond["axis"]]:
                 problems.append(f"{doc_id}: condition value {cond['value']!r} is not a value of {cond['axis']!r}")
             elif not _word_in(cond["value"], str(r.get("title", ""))):
                 problems.append(f"{doc_id}: the title does not name its condition value {cond['value']!r}")
@@ -132,7 +141,7 @@ def check_schema(records: list[dict]) -> list[str]:
 
     families = _families(records)
     for kind in POLICY_KINDS:
-        for department in DEPARTMENTS:
+        for department in departments:
             if (kind, department) not in families:
                 problems.append(f"no {kind} document for {department}")
     for (kind, department), members in sorted(families.items(), key=str):
@@ -145,7 +154,7 @@ def check_schema(records: list[dict]) -> list[str]:
             len(members) == 2
             and all(isinstance(c, dict) for c in conds)
             and len(axes) == 1
-            and values == set(CONDITION_AXES.get(next(iter(axes)), {}))
+            and values == set(condition_axes.get(next(iter(axes)), {}))
         )
         if not complete:
             ids = sorted(str(m.get("doc_id")) for m in members)
@@ -322,8 +331,10 @@ def source_counts(items: Iterable[tuple[str, dict]]) -> dict:
     }
 
 
-def print_source_counts() -> int:
-    counts = source_counts(select_pqa.iter_selection(select_pqa.SELECTION_PATH, select_pqa.DRAFT_DIR))
+def print_source_counts(selection: Path | None = None, draft_dir: Path | None = None) -> int:
+    selection = select_pqa.SELECTION_PATH if selection is None else selection
+    draft_dir = select_pqa.DRAFT_DIR if draft_dir is None else draft_dir
+    counts = source_counts(select_pqa.iter_selection(selection, draft_dir))
     print(f"{counts['products']} selected products (read through select_pqa.iter_selection)\n")
     print("  top brands (count), per department and per leaf; the maker rule takes the first:")
     for group, top in counts["top_brands"].items():
@@ -344,17 +355,26 @@ def _jaccard(a: str, b: str) -> float:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dir", default=str(DEFAULT_DIR), help="the policy folder (default: data/policies-v1)")
+    ap.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the departments, condition axes and policy folder of this version (default v1)",
+    )
+    ap.add_argument("--dir", default=None, help="the policy folder (default: the dataset's, data/policies-v1)")
     ap.add_argument(
         "--product-counts",
         action="store_true",
         help="print the brand and risky-title counts of the 3.2 selection (counts only) and exit",
     )
     args = ap.parse_args(argv)
+    # An explicit --dir wins; the rest come from the profile (item 6.0b).
+    prof = dataset_profile.profile(args.dataset)
+    departments = tuple(dict.fromkeys(leaf.department for leaf in prof.leaves))
     if args.product_counts:
-        return print_source_counts()
+        return print_source_counts(prof.selection, prof.draft_dir)
 
-    folder = Path(args.dir)
+    folder = Path(args.dir) if args.dir else prof.policy_dir
     if not folder.is_dir() or not any(folder.glob("*.json")):
         print(f"FAIL — no policy documents (*.json) under {folder}")
         return 2
@@ -369,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     if not all(isinstance(r, dict) for r in records):
         print("FAIL — every file must hold one JSON object")
         return 1
-    problems = check_schema(records) + check_terms(records)
+    problems = check_schema(records, departments, prof.condition_axes) + check_terms(records)
     # Split only records ingest could split, so one malformed record is reported, not a traceback
     # (/ai-review F6); the schema problems above already name it.
     splittable = [
@@ -381,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     chunks = split_chunks(splittable)
     problems += check_chunks([r for r in records if r["doc_id"] in chunks], chunks)
-    g5, g5_counts = check_g5(splittable)
+    g5, g5_counts = check_g5(splittable, prof.condition_axes)
 
     print(f"policies {folder}")
     print(f"chunker  {describe_chunker()}\n")
@@ -391,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         raw = r.get("condition")
         cond = raw if isinstance(raw, dict) and {"axis", "value"} <= set(raw) else None
         naming = (
-            f"{sum(1 for t in texts if cond['value'] in condition_hits(t).get(cond['axis'], {}))}/{len(texts)}"
+            f"{sum(1 for t in texts if cond['value'] in condition_hits(t, prof.condition_axes).get(cond['axis'], {}))}/{len(texts)}"
             if cond
             else "—"
         )

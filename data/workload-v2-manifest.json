@@ -1,0 +1,209 @@
+{
+ "stage": "6.0b-workload",
+ "workload_version": "v2",
+ "seed": "v1-item-3.4",
+ "model_id": "claude-opus-5-5",
+ "inputs": {
+  "selection_sha256": "a83c1726c2fe6750050f40d6e3cf589b352b0ce76d59fb4a6ab2436a2e4a0bfc",
+  "policies_sha256": "c59f1914d1e3d4c24ea1fefe3d0a3649a258924c8567a60108533e83a15b9c96",
+  "rules_sha256": "25856477c97083d06a0115218d95003434b0631d182aad56450f8f12f2527367",
+  "model_layer_sha256": "83193d93789b6a26a8f1a9dc5286cd378ccd36b72f31c108700f8e835bb3a9a0",
+  "vectors_sha256": "e4c321edd8de50e7ceed2d06a5b3cbe552e1eddd4c4f49c08575c883003043e1",
+  "v1_split_map_sha256": "59ccbe43b145b5a26a4d8bdaafa2973ac8dc3448dab947fa7c6a8aeb9b8a1a41"
+ },
+ "outputs": {
+  "workload-v2-test.json": "f5924d1ecc30c93c1d3936e0e6905ff23c3f10449851130b971cffc0d8422c08",
+  "workload-v2-validation.json": "8e5075d0344c870119174547280047a55fbebb6bb186d794d990e83eae4b610f",
+  "workload-v2.json": "944ec481891b88dae77214211e9c413167cabb8bb2cc9c07a18e0eda5747a0a4"
+ },
+ "units": {
+  "product_units": 111,
+  "policy_units": 99,
+  "unit_list_sha256": "360472782cc9b95807b0f090d4893acea6ccaed045a712883f352959fc7b5b5b",
+  "assignment_sha256": "1b411721745c3826105aefa5d6888bb6ea61cf45b02f74e988b251a522c06124"
+ },
+ "counts": {
+  "whole": {
+   "records": 2759,
+   "k_distinct_queries": 2759,
+   "cache_capacity": 690,
+   "strata": {
+    "A": 1659,
+    "B-cross": 55,
+    "B-within": 433,
+    "C": 317,
+    "D": 295
+   },
+   "probe_kind": {
+    "condition-department": 16,
+    "name-swap": 45,
+    "name-swap-same": 10,
+    "natural": 26,
+    "none": 2271,
+    "policy-condition": 120,
+    "policy-kind": 24,
+    "policy-region": 72,
+    "spec-attribute": 175
+   },
+   "role": {
+    "d": 295,
+    "natural": 108,
+    "paraphrase": 1304,
+    "probe": 488,
+    "seed": 564
+   },
+   "origin": {
+    "claude": 1983,
+    "pqa": 586,
+    "pqa-template": 190
+   },
+   "department": {
+    "cameras": 281,
+    "electronics": 226,
+    "furniture": 326,
+    "gaming": 280,
+    "laptops": 338,
+    "mattresses": 281,
+    "monitors": 340,
+    "phones": 384,
+    "tablets": 303
+   },
+   "axis": {
+    "grade": 46,
+    "none": 2389,
+    "packaging": 180,
+    "region": 144
+   },
+   "answerable_false": 218,
+   "minimal_pair_twins": 136,
+   "trap_fraction": 0.1733
+  },
+  "validation": {
+   "records": 1385,
+   "k_distinct_queries": 1385,
+   "cache_capacity": 346,
+   "strata": {
+    "A": 828,
+    "B-cross": 26,
+    "B-within": 212,
+    "C": 166,
+    "D": 153
+   },
+   "probe_kind": {
+    "condition-department": 16,
+    "name-swap": 20,
+    "name-swap-same": 6,
+    "natural": 12,
+    "none": 1147,
+    "policy-condition": 40,
+    "policy-kind": 12,
+    "policy-region": 36,
+    "spec-attribute": 96
+   },
+   "role": {
+    "d": 153,
+    "natural": 42,
+    "paraphrase": 671,
+    "probe": 238,
+    "seed": 281
+   },
+   "origin": {
+    "claude": 1007,
+    "pqa": 277,
+    "pqa-template": 101
+   },
+   "department": {
+    "cameras": 142,
+    "electronics": 105,
+    "furniture": 154,
+    "gaming": 148,
+    "laptops": 162,
+    "mattresses": 123,
+    "monitors": 201,
+    "phones": 201,
+    "tablets": 149
+   },
+   "axis": {
+    "grade": 22,
+    "none": 1209,
+    "packaging": 82,
+    "region": 72
+   },
+   "answerable_false": 88,
+   "minimal_pair_twins": 56,
+   "trap_fraction": 0.1675
+  },
+  "test": {
+   "records": 1374,
+   "k_distinct_queries": 1374,
+   "cache_capacity": 344,
+   "strata": {
+    "A": 831,
+    "B-cross": 29,
+    "B-within": 221,
+    "C": 151,
+    "D": 142
+   },
+   "probe_kind": {
+    "name-swap": 25,
+    "name-swap-same": 4,
+    "natural": 14,
+    "none": 1124,
+    "policy-condition": 80,
+    "policy-kind": 12,
+    "policy-region": 36,
+    "spec-attribute": 79
+   },
+   "role": {
+    "d": 142,
+    "natural": 66,
+    "paraphrase": 633,
+    "probe": 250,
+    "seed": 283
+   },
+   "origin": {
+    "claude": 976,
+    "pqa": 309,
+    "pqa-template": 89
+   },
+   "department": {
+    "cameras": 139,
+    "electronics": 121,
+    "furniture": 172,
+    "gaming": 132,
+    "laptops": 176,
+    "mattresses": 158,
+    "monitors": 139,
+    "phones": 183,
+    "tablets": 154
+   },
+   "axis": {
+    "grade": 24,
+    "none": 1180,
+    "packaging": 98,
+    "region": 72
+   },
+   "answerable_false": 130,
+   "minimal_pair_twins": 80,
+   "trap_fraction": 0.179
+  }
+ },
+ "drops": {
+  "lookalike: the blind label disagrees": 26,
+  "name swap: its seed was dropped": 22,
+  "name swap: no partner answers with a different value (R12)": 106,
+  "name swap: the partner's record cannot answer it": 47,
+  "natural pair: a blind label disagrees": 18,
+  "natural pair: marked unanswerable": 351,
+  "paraphrase: dropped by the read of 60 (5.11)": 3,
+  "paraphrase: the blind label disagrees": 2,
+  "spec query dropped with its seed": 122,
+  "spec seed: the blind label disagrees (its cluster and probes go too)": 34,
+  "unanswerable query dropped with its seed": 8,
+  "unanswerable seed: the blind label finds an answer": 8
+ },
+ "cross_split": {
+  "same_document_max_cosine": 0.9784,
+  "d_against_term_max_cosine": 0.9524
+ }
+}

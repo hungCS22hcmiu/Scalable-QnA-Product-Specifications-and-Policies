@@ -49,6 +49,14 @@ RUNNER_CTX_CHECKPOINTS := 0
 DATASET_EPOCH_FILE ?= $(CURDIR)/data/dataset-epoch
 export DATASET_EPOCH_FILE
 
+# The dataset version (item 6.0b): v1 is the frozen corpus, v2 the rebuilt one. It is passed as
+# `--dataset $(DATASET_VERSION)` to every target of the scripts that were bound to v1, and it is exported,
+# so rag.config (ingest, docmeta, the rag.server a `make dev` starts) reads the same value. The default
+# stays v1 until plan step 9.4 of docs/work/2026-11-15-corpus-v2 moves it. This is not the gate's
+# VERSION (below), which only names the corpus folder, and which follows this one unless it is given.
+DATASET_VERSION ?= v1
+export DATASET_VERSION
+
 .DEFAULT_GOAL := help
 .PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
 
@@ -559,6 +567,9 @@ update-set-score: ## Item 4.4: score a saved run from its evidence folder (IDs i
 #
 #   make judge-gold-check SPLIT=validation                      # offline: the gold labels
 #   make judge-references SPLIT=validation                      # loads the reference writer; ~1 hour
+#   DATASET_VERSION=v2 make judge-references SPLIT=validation REUSE_FROM=experiments/references/validation
+#                                                               # v2: copies v1's matching references byte for byte
+#   DATASET_VERSION=v2 make judge-references SPLIT=test         # v2 only: the test split is built there
 #   RUN_ID=<id> CONFIG_ID=4 ... make dev                        # a run, then in a second shell:
 #   make replay SPLIT=validation                                # every query once, seeded order
 #   (stop the gateway, SIGINT)  make run-manifest RUN_ID=<id> GATEWAY_LOG=<file> SPLIT=validation
@@ -609,28 +620,28 @@ reuse-oracle: ## Item 6.1 (review change): M22, the reuse oracle of one run; rea
 
 judge-gold-check: ## Item 5.1: audit the workload's gold labels, offline (SPLIT=validation)
 	@test -n "$(SPLIT)" || { echo "usage: make judge-gold-check SPLIT=validation"; exit 2; }
-	$(PY) experiments/scripts/judge_references.py gold-check --split "$(SPLIT)"
+	$(PY) experiments/scripts/judge_references.py --dataset $(DATASET_VERSION) gold-check --split "$(SPLIT)"
 
-judge-references: ## Item 5.1: one gold-anchored reference per query; needs corpus-index-check to pass (loads the reference writer, ADR-023; SPLIT=validation)
-	@test -n "$(SPLIT)" || { echo "usage: make judge-references SPLIT=validation"; exit 2; }
+judge-references: ## Item 5.1: one gold-anchored reference per query; needs corpus-index-check to pass (loads the reference writer, ADR-023; SPLIT=validation, v2 also test; REUSE_FROM=<set>)
+	@test -n "$(SPLIT)" || { echo "usage: make judge-references SPLIT=validation|test [REUSE_FROM=<finished set>]  (test is v2's)"; exit 2; }
 	@echo "  memory pressure level: $$(sysctl -n kern.memorystatus_vm_pressure_level) (1 = normal/green, 2 = warn, 4 = critical; the script stops at 4)"
-	$(PY) experiments/scripts/judge_references.py build --split "$(SPLIT)"
+	$(PY) experiments/scripts/judge_references.py --dataset $(DATASET_VERSION) build --split "$(SPLIT)" $(if $(REUSE_FROM),--reuse-from "$(REUSE_FROM)",)
 
 replay: ## Item 5.1: send every query of a split once to the gateway on :8080, seeded order (SPLIT=validation)
 	@test -n "$(SPLIT)" || { echo "usage: make replay SPLIT=validation"; exit 2; }
-	$(PY) experiments/scripts/replay.py --split "$(SPLIT)"
+	$(PY) experiments/scripts/replay.py --dataset $(DATASET_VERSION) --split "$(SPLIT)"
 
 run-manifest: ## Item 5.1: write results/RUN_ID/manifest.yaml from raw/ and the gateway log; stop the gateway first (loads both models)
 	@test -n "$(RUN_ID)" -a -n "$(GATEWAY_LOG)" -a -n "$(SPLIT)" || { \
 	   echo "usage: make run-manifest RUN_ID=<id> GATEWAY_LOG=<file> SPLIT=validation"; exit 2; }
 	@echo "  memory pressure level: $$(sysctl -n kern.memorystatus_vm_pressure_level) (1 = normal/green, 2 = warn, 4 = critical; recorded, not gated)"
-	$(PY) experiments/scripts/run_manifest.py write --run-id "$(RUN_ID)" --gateway-log "$(GATEWAY_LOG)" \
+	$(PY) experiments/scripts/run_manifest.py write --dataset $(DATASET_VERSION) --run-id "$(RUN_ID)" --gateway-log "$(GATEWAY_LOG)" \
 	  --split "$(SPLIT)" --frozen-np $(OLLAMA_NUM_PARALLEL) --ollama-version $(OLLAMA_VERSION) \
 	  --llm-blob $(LLM_BLOB) --cache-ram $(RUNNER_CACHE_RAM) --ctx-checkpoints $(RUNNER_CTX_CHECKPOINTS)
 
 run-manifest-check: ## Item 5.1: check results/RUN_ID/manifest.yaml: fields, arms against the records (GATEWAY_LOG= also checks the log)
 	@test -n "$(RUN_ID)" || { echo "usage: make run-manifest-check RUN_ID=<id> [GATEWAY_LOG=<file>]"; exit 2; }
-	$(PY) experiments/scripts/run_manifest.py check --run-id "$(RUN_ID)" $(if $(GATEWAY_LOG),--gateway-log "$(GATEWAY_LOG)",)
+	$(PY) experiments/scripts/run_manifest.py check --run-id "$(RUN_ID)" --repo "$(CURDIR)" $(if $(GATEWAY_LOG),--gateway-log "$(GATEWAY_LOG)",)
 
 judge: ## Item 5.1: judge every served answer of results/RUN_ID/raw/ (loads the judge; unload the generator first)
 	@test -n "$(RUN_ID)" || { echo "usage: make judge RUN_ID=<id>"; exit 2; }
@@ -737,7 +748,7 @@ load-smoke: ## k6 harness shakedown against a LOCAL gateway (NOT a measurement)
 #   REPORT=<file>        also write the full result as JSON
 #   RETRIEVAL_OUT=<dir>  write each split's retrieval (ids and sets, no text) -- under data/v1-draft/
 #   VECTORS=<file>       compare this run's query vectors with item 3.4's (data/v1-draft/workload/vectors.json)
-VERSION ?= v1
+VERSION ?= $(DATASET_VERSION)
 WORKLOAD ?= data/workload-$(VERSION).json
 CORPUS_DIR ?=
 gate-corpus: ## Run the corpus sensitivity gate and, if it passes, print the snapshot hash. Memory check first
@@ -748,7 +759,7 @@ gate-corpus: ## Run the corpus sensitivity gate and, if it passes, print the sna
 	   echo "        It must live OUTSIDE data/$(VERSION)/: rag.ingest globs that directory and"; \
 	   echo "        asserts doc_id == filename, so a workload file dropped in it breaks ingestion."; \
 	   exit 1; }
-	$(PY) experiments/scripts/corpus_gate.py --version $(VERSION) --workload $(WORKLOAD) \
+	$(PY) experiments/scripts/corpus_gate.py --dataset $(DATASET_VERSION) --version $(VERSION) --workload $(WORKLOAD) \
 	  $(if $(CORPUS_DIR),--corpus-dir "$(CORPUS_DIR)",) \
 	  $(if $(STRUCTURAL),--structural-only,) $(if $(REPORT),--report $(REPORT),) \
 	  $(if $(RETRIEVAL_OUT),--retrieval-out $(RETRIEVAL_OUT),) $(if $(VECTORS),--vectors $(VECTORS),) \
@@ -767,20 +778,20 @@ gate-corpus: ## Run the corpus sensitivity gate and, if it passes, print the sna
 # starts with `DATASET_VERSION=v1 make ingest` and `make corpus-index-check`. None of these four is
 # part of `make verify`: data/v1/ is gitignored.
 corpus-assemble: ## Item 3.6: build data/v1/ from the drafts and the policy documents (bytes, copied)
-	$(PY) experiments/scripts/freeze_corpus.py assemble
+	$(PY) experiments/scripts/freeze_corpus.py --dataset $(DATASET_VERSION) assemble
 
 # Reads Redis and Ollama's tag list. Loads no model, so there is no memory check.
 corpus-index-check: ## Item 3.6: is the index in Redis the v1 corpus on disk? (Redis and Ollama up)
-	$(PY) experiments/scripts/freeze_corpus.py check-index
+	$(PY) experiments/scripts/freeze_corpus.py --dataset $(DATASET_VERSION) check-index
 
-RUN1 ?= data/v1-draft/gate/run1/report.json
-RUN2 ?= data/v1-draft/gate/run2/report.json
+RUN1 ?= data/$(DATASET_VERSION)-draft/gate/run1/report.json
+RUN2 ?= data/$(DATASET_VERSION)-draft/gate/run2/report.json
 corpus-freeze: ## Item 3.6: write data/v1-freeze.json from two passing gate runs, or two that record G1 as failed (ADR-014); once
-	$(PY) experiments/scripts/freeze_corpus.py freeze --run1 $(RUN1) --run2 $(RUN2)
+	$(PY) experiments/scripts/freeze_corpus.py --dataset $(DATASET_VERSION) freeze --run1 $(RUN1) --run2 $(RUN2)
 
 # Reads Ollama's tag list. Loads no model, so there is no memory check.
 corpus-verify: ## Item 3.6: do the v1 files, chunks, model and config still match data/v1-freeze.json?
-	$(PY) experiments/scripts/freeze_corpus.py verify
+	$(PY) experiments/scripts/freeze_corpus.py --dataset $(DATASET_VERSION) verify
 
 # Item 3.1: the Amazon-PQA builder (docs/data-card.md 1, ADR-002). The builder has NO network code.
 # pqa-fetch is the only step that touches the network, and it only downloads: the builder verifies
@@ -796,7 +807,7 @@ pqa-fetch: ## Item 3.1: download or resume the six Amazon-PQA files into data/ra
 	@command -v curl >/dev/null || { echo "FAIL -- curl not found"; exit 1; }
 	@mkdir -p "$(PQA_DIR)"
 	@list=$$(mktemp); trap 'rm -f "$$list"' EXIT; \
-	 $(PY) experiments/scripts/build_pqa.py --list > "$$list" || exit 1; \
+	 $(PY) experiments/scripts/build_pqa.py --dataset $(DATASET_VERSION) --list > "$$list" || exit 1; \
 	 while read -r file url size; do \
 	   have=$$( [ -f "$(PQA_DIR)/$$file" ] && wc -c < "$(PQA_DIR)/$$file" | tr -d ' ' ); \
 	   if [ "$${have:-0}" = "$$size" ]; then echo "  present  $$file"; continue; fi; \
@@ -806,10 +817,10 @@ pqa-fetch: ## Item 3.1: download or resume the six Amazon-PQA files into data/ra
 	@echo "  done. Next: make pqa-build (it checks every file by sha256 before parsing)"
 
 pqa-build: ## Item 3.1: verify, parse and check the six PQA files; write data/v1-draft/pqa/ and data/pqa-manifest.json
-	$(PY) experiments/scripts/build_pqa.py
+	$(PY) experiments/scripts/build_pqa.py --dataset $(DATASET_VERSION)
 
 pqa-verify: ## Item 3.1: offline -- hash the PQA files and the interim files on disk against data/pqa-manifest.json
-	$(PY) experiments/scripts/build_pqa.py --verify
+	$(PY) experiments/scripts/build_pqa.py --dataset $(DATASET_VERSION) --verify
 
 # Item 3.2: select into the thick tail (docs/work/2026-10-19-pqa-thick-tail-selection/design.md).
 # Reads the interim only through iter_interim; writes gitignored drafts under data/v1-draft/ and the
@@ -821,16 +832,16 @@ pqa-verify: ## Item 3.1: offline -- hash the PQA files and the interim files on 
 #   make pqa-audit-score     # score the marked sheet into the task trail (counts only)
 AUDIT_OUT ?= docs/work/2026-10-19-pqa-thick-tail-selection/evidence/audit.json
 pqa-select: ## Item 3.2: select 152 products into data/v1-draft/products/ and data/pqa-selection.json
-	$(PY) experiments/scripts/select_pqa.py
+	$(PY) experiments/scripts/select_pqa.py --dataset $(DATASET_VERSION)
 
 pqa-select-verify: ## Item 3.2: offline -- hash the selection drafts against data/pqa-selection.json
-	$(PY) experiments/scripts/select_pqa.py --verify
+	$(PY) experiments/scripts/select_pqa.py --dataset $(DATASET_VERSION) --verify
 
 pqa-audit-sheet: ## Item 3.2: write the blind audit sheet (gitignored) for the author to mark
-	$(PY) experiments/scripts/select_pqa.py --audit-sheet
+	$(PY) experiments/scripts/select_pqa.py --dataset $(DATASET_VERSION) --audit-sheet
 
 pqa-audit-score: ## Item 3.2: score the marked audit sheet into AUDIT_OUT (counts only)
-	$(PY) experiments/scripts/select_pqa.py --audit-score $(AUDIT_OUT)
+	$(PY) experiments/scripts/select_pqa.py --dataset $(DATASET_VERSION) --audit-score $(AUDIT_OUT)
 
 # Item 3.2, design 3.1: ePQA (CDLA-Sharing-1.0) at a pinned commit, for the answerability check only.
 # Same shape as pqa-fetch: the file list lives in answerability_check.py (--list); the script checks
@@ -855,14 +866,15 @@ pqa-answerability: ## Item 3.2: agreement of the answerability rule with ePQA's 
 	$(PY) experiments/scripts/answerability_check.py
 
 # Item 3.3: the authored policy documents (docs/work/2026-10-20-policy-documents/design.md 6).
-# Offline: no Redis, no Ollama. POLICY_DIR is the tracked SOURCE of v1's policies, not a dataset
-# version -- never pass it as VERSION=. G5 is corpus_gate.check_g5, the one implementation.
-POLICY_DIR ?= data/policies-v1
+# Offline: no Redis, no Ollama. The folder is the dataset's (data/policies-v1 or data/policies-v2, the
+# tracked SOURCE of its policies, not a dataset version -- never pass it as VERSION=); POLICY_DIR=<dir>
+# overrides it. G5 is corpus_gate.check_g5, the one implementation.
+POLICY_DIR ?=
 policy-check: ## Item 3.3: check the policy documents (schema, terms, >= 3 chunks, G5)
-	$(PY) experiments/scripts/check_policies.py --dir $(POLICY_DIR)
+	$(PY) experiments/scripts/check_policies.py --dataset $(DATASET_VERSION) $(if $(POLICY_DIR),--dir $(POLICY_DIR),)
 
 policy-sources: ## Item 3.3: brand and risky-title counts of the 3.2 selection (counts only)
-	$(PY) experiments/scripts/check_policies.py --product-counts
+	$(PY) experiments/scripts/check_policies.py --dataset $(DATASET_VERSION) --product-counts
 
 # Item 3.4: the workload's model layer (docs/work/2026-10-21-workload-generator/rules.md). Sheets
 # hold PQA text, so they go to a scratch directory OUTSIDE the repository (the script refuses any
@@ -872,42 +884,44 @@ policy-sources: ## Item 3.3: brand and risky-title counts of the 3.2 selection (
 #   make workload-sheets ROUND=label OUT=<scratch dir>   # ROUND: label, write, check
 #   make workload-import IN=<scratch dir>/label-01.rows.jsonl
 workload-status: ## Item 3.4: open model-layer tasks per round (counts only)
-	$(PY) experiments/scripts/build_workload.py status
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) status
 
 workload-sheets: ## Item 3.4: write one round's open tasks as sheets, OUTSIDE the repository
 	@test -n "$(ROUND)" -a -n "$(OUT)" || { echo "usage: make workload-sheets ROUND=label|write|check OUT=<dir>"; exit 2; }
-	$(PY) experiments/scripts/build_workload.py sheets --round $(ROUND) --out "$(OUT)"
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) sheets --round $(ROUND) --out "$(OUT)"
 
 workload-import: ## Item 3.4: import a rows file (MODEL=<id> records the writer; the default is nominal)
 	@test -n "$(IN)" || { echo "usage: make workload-import IN=<rows file>"; exit 2; }
-	$(PY) experiments/scripts/build_workload.py import "$(IN)" $(if $(MODEL),--model "$(MODEL)",)
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) import "$(IN)" $(if $(MODEL),--model "$(MODEL)",)
 
 workload-labels: ## Item 3.4: write the pass-1 report, evidence/labels.md (counts only)
-	$(PY) experiments/scripts/build_workload.py labels
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) labels
 
 # Plan step 10, the author's read: 30 kept rows (5 per type) in a gitignored CSV under
 # data/v1-draft/workload/; the author marks rule_ok and shopper yes or no, then the score writes
 # evidence/author-read.md (counts only) and exits 1 when 3 or more rows break their rule.
 #   make workload-author-sheet            # FORCE=1 overwrites a sheet that already has marks
 #   make workload-author-score
-workload-author-sheet: ## Item 3.4: write the author's 30-row read sheet (gitignored)
-	$(PY) experiments/scripts/build_workload.py author-sheet $(if $(FORCE),--force,)
+# v2 (done condition 6): N=60 reads 60 rows, 6 or 7 a department, seeded; the score is reported, never gated.
+#   DATASET_VERSION=v2 make workload-author-sheet N=60 && DATASET_VERSION=v2 make workload-author-score N=60
+workload-author-sheet: ## Item 3.4: write the author's 30-row read sheet (gitignored); v2: N=60 rows, per department
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) author-sheet $(if $(FORCE),--force,) $(if $(N),--n $(N),)
 
-workload-author-score: ## Item 3.4: score the marked read sheet into evidence/author-read.md
-	$(PY) experiments/scripts/build_workload.py author-score
+workload-author-score: ## Item 3.4: score the marked read sheet into evidence/author-read.md (v2: read-60.md, never gated)
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) author-score $(if $(N),--n $(N),)
 
 # After the three rounds: embed (nomic-embed-text through Ollama; check memory first, never Qwen),
 # build (no model, deterministic: data/workload-v1*.json, gitignored, and the tracked
 # data/workload-manifest.json), verify (re-hash and re-check; the gate's own split-file check).
 #   make workload-embed && make workload-build && make workload-verify
 workload-embed: ## Item 3.4: embed every workload query (nomic-embed-text; memory check first)
-	$(PY) experiments/scripts/build_workload.py embed
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) embed
 
 workload-build: ## Item 3.4: build data/workload-v1*.json and data/workload-manifest.json (no model)
-	$(PY) experiments/scripts/build_workload.py build
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) build
 
 workload-verify: ## Item 3.4: re-hash and re-check the workload files against the manifest
-	$(PY) experiments/scripts/build_workload.py verify
+	$(PY) experiments/scripts/build_workload.py --dataset $(DATASET_VERSION) verify
 
 mu-hit: ## mu_hit probe shakedown against a LOCAL gateway (NOT a measurement)
 	@command -v k6 >/dev/null || { echo "SKIPPED -- k6 not installed"; exit 0; }

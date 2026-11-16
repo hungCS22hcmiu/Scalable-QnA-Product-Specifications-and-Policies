@@ -1,0 +1,36 @@
+# v1 queries against data/workload-v1.json, field by field (counts and qa_ids only)
+
+v1 queries: 1274 · found in v2: 1274 · missing from v2: 0
+v2 queries: 2759 · new (not in v1): 1485
+
+split: equal 1274 · differ 0
+question: equal 1258 · differ 16
+product_id: equal 1258 · differ 16
+doc_ids: equal 1274 · differ 0
+cluster_id: equal 1274 · differ 0
+stratum: equal 1274 · differ 0
+pair_of: equal 1274 · differ 0
+split_unit (not a done-condition field): differ 0
+
+v1 queries that differ in any field: 16
+by the fields that differ: question+product_id x 16
+all of them R10's department-level laptops wordings (':dept-w' in the id): True
+R10's re-targeted queries expected: 16; found 16; each gained a product_id: True
+
+qa_ids that differ:
+  q-policy-return-laptops-new:term:dept-w1  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w2  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w3  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w4  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w5  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w6  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w7  (question+product_id)
+  q-policy-return-laptops-new:term:dept-w8  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w1  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w2  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w3  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w4  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w5  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w6  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w7  (question+product_id)
+  q-policy-return-laptops-renewed:term:dept-w8  (question+product_id)

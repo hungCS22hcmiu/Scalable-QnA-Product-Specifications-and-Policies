@@ -83,6 +83,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import dataset_profile
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # --- §7's constants -----------------------------------------------------------------------------
@@ -394,14 +396,25 @@ _CONDITION_PATTERNS = {
 }
 
 
-def condition_hits(text: str) -> dict[str, dict[str, list[str]]]:
+def _patterns_for(axes: dict | None) -> dict:
+    """Compiled words per axis and value. `None` and `CONDITION_AXES` itself use the table built at
+    import; another dict (`v2`'s, which adds an axis) is compiled for the call."""
+    if axes is None or axes is CONDITION_AXES:
+        return _CONDITION_PATTERNS
+    return {
+        axis: {value: [(w, _word_pattern(w)) for w in words] for value, words in values.items()}
+        for axis, values in axes.items()
+    }
+
+
+def condition_hits(text: str, axes: dict | None = None) -> dict[str, dict[str, list[str]]]:
     """For each axis, each value whose words appear in `text`, with the words found. Pure.
 
     White space is collapsed first, so a phrase still matches across a line break or a double
     space ("outside the\nUnited States"), which would otherwise pass silently (/ai-review F2)."""
     lowered = " ".join(text.lower().split())
     hits: dict[str, dict[str, list[str]]] = {}
-    for axis, values in _CONDITION_PATTERNS.items():
+    for axis, values in _patterns_for(axes).items():
         for value, patterns in values.items():
             found = [w for w, pattern in patterns if pattern.search(lowered)]
             if found:
@@ -409,7 +422,9 @@ def condition_hits(text: str) -> dict[str, dict[str, list[str]]]:
     return hits
 
 
-def check_g5(records: list[dict]) -> tuple[Criterion, dict[str, int]]:
+def check_g5(
+    records: list[dict], axes: dict | None = None
+) -> tuple[Criterion, dict[str, int]]:
     """No policy document names a condition value it does not declare (data-card.md §7, G5).
 
     §7's G5 is "no two opposing conditions of the same kind share a `doc_id`". Failing only a
@@ -425,7 +440,10 @@ def check_g5(records: list[dict]) -> tuple[Criterion, dict[str, int]]:
     Returns the criterion and the counts data-card.md §7 records: `split_families` (before: the
     families that would hold an opposing pair under one id if they were not split) and
     `offending_documents` (after: must be 0).
+
+    `axes` is the dataset's `condition_axes` (item 6.0b); `None` is `CONDITION_AXES`, `v1`'s.
     """
+    axes = CONDITION_AXES if axes is None else axes
     policies = [r for r in records if str(r.get("doc_id", "")).startswith("policy-")]
 
     family_values: dict[tuple[object, object], set[tuple[str, str]]] = defaultdict(set)
@@ -439,7 +457,7 @@ def check_g5(records: list[dict]) -> tuple[Criterion, dict[str, int]]:
         1
         for values in family_values.values()
         for axis in {a for a, _ in values}
-        if {v for a, v in values if a == axis} == set(CONDITION_AXES.get(axis, {}))
+        if {v for a, v in values if a == axis} == set(axes.get(axis, {}))
     )
 
     detail, offenders = [], set()
@@ -452,7 +470,7 @@ def check_g5(records: list[dict]) -> tuple[Criterion, dict[str, int]]:
         family = (r.get("policy_kind"), r.get("category"))
         grade_split = any(a == "grade" for a, _ in family_values.get(family, set()))
 
-        hits = condition_hits(f"{r.get('title', '')}\n{r.get('text', '')}")
+        hits = condition_hits(f"{r.get('title', '')}\n{r.get('text', '')}", axes)
         for axis, values in sorted(hits.items()):
             if axis == "grade" and not grade_split:
                 values = {
@@ -1481,7 +1499,17 @@ def emit(criteria: list[Criterion]) -> bool:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--version", default="v1", help="corpus directory under data/ (default: v1)")
+    ap.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the version's workload name and condition axes (default v1)",
+    )
+    ap.add_argument(
+        "--version",
+        default=None,
+        help="corpus directory under data/ (default: the dataset's, v1)",
+    )
     ap.add_argument(
         "--corpus-dir",
         default=None,
@@ -1523,11 +1551,15 @@ def main() -> int:
         f"dataset version {ACCEPTABLE_VERSION}, only for the pinned snapshot. Default: nothing.",
     )
     args = ap.parse_args()
+    # An explicit --version still wins, workload name included (item 6.0b).
+    prof = dataset_profile.profile(args.dataset)
+    workload_stem = prof.workload_stem if args.version is None else f"workload-{args.version}"
+    args.version = args.version or prof.version
     accept_failed = parse_accept_failed(args.accept_failed, args.version)
 
     corpus_dir = Path(args.corpus_dir) if args.corpus_dir else REPO_ROOT / "data" / args.version
     workload_path = (
-        Path(args.workload) if args.workload else REPO_ROOT / "data" / f"workload-{args.version}.json"
+        Path(args.workload) if args.workload else REPO_ROOT / "data" / f"{workload_stem}.json"
     )
     if not corpus_dir.is_dir():
         print(f"FAIL — no corpus at {corpus_dir}")
@@ -1552,7 +1584,7 @@ def main() -> int:
     # --- stage 1 --------------------------------------------------------------------------------
     g4 = check_g4(doc_ids)
     g3, benign_groups = check_g3(queries)
-    g5, g5_counts = check_g5(policies)
+    g5, g5_counts = check_g5(policies, prof.condition_axes)
     shape = check_workload_shape(queries)
     split_files = check_split_files(workload_path)
     criteria = [g3, g4, g5, shape, split_files]

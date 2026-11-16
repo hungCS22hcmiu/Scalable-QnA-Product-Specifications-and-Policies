@@ -38,6 +38,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import corpus_gate
+import dataset_profile
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "data"
@@ -59,7 +60,7 @@ GOLD_CHAR_LIMIT = 24_000
 SPLITS = ("validation", "test")
 BUILD_SPLITS = (
     "validation",
-)  # test-split references are out of scope (design.md section 1)
+)  # v1 builds validation only (design.md section 1); v2 also builds test (item 6.0b)
 ONE_DOCUMENT_STRATA = ("A", "B-within", "B-cross", "C")
 STRATA = (*ONE_DOCUMENT_STRATA, "D")
 PRESSURE_STOP = 4  # macOS critical (CLAUDE.md, ADR-014)
@@ -120,9 +121,19 @@ def parse_temperature(parameters: str) -> float | None:
 # =================================================================================================
 # Gold evidence (DC 6)
 # =================================================================================================
-def load_split(split: str) -> list[dict]:
-    """The workload's records for one split: `data/workload-v1-{split}.json`."""
-    return json.loads((DATA_DIR / f"workload-v1-{split}.json").read_text())
+def load_split(
+    split: str, dataset: str = dataset_profile.DEFAULT_DATASET
+) -> list[dict]:
+    """The workload's records for one split: `data/workload-{dataset}-{split}.json`."""
+    stem = dataset_profile.profile(dataset).workload_stem
+    return json.loads((DATA_DIR / f"{stem}-{split}.json").read_text())
+
+
+def _split_queries(split: str, dataset: str) -> list[dict]:
+    """`load_split`, called with one argument for `v1`, as every caller did before `v2` existed."""
+    if dataset == dataset_profile.DEFAULT_DATASET:
+        return load_split(split)
+    return load_split(split, dataset)
 
 
 def corpus_chunks(data_dir: Path) -> tuple[dict[str, list[str]], dict[str, str]]:
@@ -232,8 +243,12 @@ def gold_counts(queries: list[dict]) -> dict:
     }
 
 
-def gold_check(split: str, corpus_dir: Path = CORPUS_DIR) -> int:
-    queries = load_split(split)
+def gold_check(
+    split: str,
+    corpus_dir: Path = CORPUS_DIR,
+    dataset: str = dataset_profile.DEFAULT_DATASET,
+) -> int:
+    queries = _split_queries(split, dataset)
     chunks, texts = corpus_chunks(corpus_dir)
     problems = gold_problems(queries, chunks, texts)
     counts = gold_counts(queries)
@@ -454,16 +469,78 @@ def retrieval_block(retrieve_py: Path = RETRIEVE_PY) -> dict:
     }
 
 
-def version_block(http: Callable[..., dict] = http_json) -> dict:
+def version_block(
+    http: Callable[..., dict] = http_json,
+    dataset: str = dataset_profile.DEFAULT_DATASET,
+) -> dict:
     """The study state a reference set was made in. A run's manifest must agree with it on the generator
     (its prompt hash included), the corpus and the retrieval (the judge refuses otherwise). The
-    `reference_writer` is not in a manifest: the judge compares it with `reference-writer-v1.json`."""
+    `reference_writer` is not in a manifest: the judge compares it with `reference-writer-v1.json`.
+    `dataset` names the version whose freeze file gives the corpus block (item 6.0b)."""
     return {
         "generator": generator_block(http),
-        "corpus": corpus_block(),
+        "corpus": corpus_block(dataset_profile.profile(dataset).freeze),
         "retrieval": retrieval_block(),
         "reference_writer": writer_block(http),
     }
+
+
+WRITER_FIELDS = ("version", "model", "digest", "options", "think", "prompt_sha256")
+
+
+def pinned_writer_block(path: Path = WRITER_PATH) -> dict:
+    """The fields of `reference-writer-v1.json` that a reference set's `version.json` stores as
+    `reference_writer` (what `writer_block` returns once the live checks pass). No Ollama."""
+    writer = load_writer(path)
+    return {key: writer[key] for key in WRITER_FIELDS}
+
+
+def load_reuse_set(
+    folder: Path, writer_path: Path = WRITER_PATH
+) -> tuple[dict[str, tuple[dict, bytes]], str]:
+    """The finished reference set to reuse from (item 6.0b, plan 7.0 and 13.3): qa_id -> (its row,
+    its exact line in index.jsonl), and the sha256 of that index.jsonl. Refuses a folder with no
+    index, a qa_id that appears twice, and a set whose `version.json` has no `reference_writer`
+    block, or one that is not the pinned writer's (`reference-writer-v1.json`): an answer another
+    writer made would sit among this writer's."""
+    index = Path(folder) / "index.jsonl"
+    if not index.is_file():
+        raise ReferenceRefused(
+            f"{index} does not exist; there is no reference set to reuse from"
+        )
+    version_path = Path(folder) / "version.json"
+    if not version_path.is_file():
+        raise ReferenceRefused(
+            f"{version_path} does not exist; the writer of the set to reuse from is unknown"
+        )
+    held = json.loads(version_path.read_text()).get("reference_writer")
+    if held != pinned_writer_block(writer_path):
+        raise ReferenceRefused(
+            f"the reference_writer in {version_path} is not the pinned writer "
+            f"({Path(writer_path).name}); its references are not reused"
+        )
+    data = index.read_bytes()
+    rows: dict[str, tuple[dict, bytes]] = {}
+    for line in data.splitlines(keepends=True):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if row["qa_id"] in rows:
+            raise ReferenceRefused(f"{index}: {row['qa_id']} appears twice")
+        rows[row["qa_id"]] = (row, line)
+    return rows, sha256_bytes(data)
+
+
+def reusable(q: dict, row: dict) -> bool:
+    """A reference of the other dataset version answers this query only if its qa_id, question,
+    product_id and gold documents are the query's own (design 3.8, failure mode 5: a reference reused
+    for a query whose gold changed would be judged against the wrong answer)."""
+    return (
+        row["qa_id"] == q["qa_id"]
+        and row["question"] == q["question"]
+        and row["product_id"] == (q.get("product_id") or "")
+        and row["gold_doc_ids"] == list(q["doc_ids"])
+    )
 
 
 def build(
@@ -477,12 +554,20 @@ def build(
     versions: Callable[[], dict] = version_block,
     pressure: Callable[[], int | None] = corpus_gate.memory_pressure_level,
     log: Callable[[str], None] = print,
+    dataset: str = dataset_profile.DEFAULT_DATASET,
+    reuse_from: Path | None = None,
 ) -> dict:
     """Write the reference set for one split to `out`. Returns its counts and the index's sha256.
 
     Writes into `out.partial` and renames it on success, so `out` exists only for a finished set.
     Refuses when `out` (or a `.partial` of an earlier build) exists, at pressure 4, when the index in
-    Redis is not the v1 corpus, and when the gold labels have a problem.
+    Redis is not the `dataset` corpus (v1 unless said), and when the gold labels have a problem.
+
+    Given `reuse_from`, a finished set of the same kind (v2 builds from v1's), a query whose qa_id,
+    question, product_id and gold documents equal a row of that set takes the row and its answer file
+    byte for byte, and the writer is not called for it. Every other query is written as ever. The set
+    is still written whole, through `.partial`, and `version.json` records the reused count and the
+    sha256 of the other set's index.jsonl.
     """
     out = Path(out)
     partial = out.with_name(out.name + ".partial")
@@ -502,15 +587,27 @@ def build(
         import freeze_corpus
 
         def index_check() -> int:
-            return freeze_corpus.cmd_check_index(freeze_corpus.default_paths())
+            return freeze_corpus.cmd_check_index(
+                freeze_corpus.default_paths(dataset=dataset)
+            )
 
     if index_check() != 0:
         raise ReferenceRefused(
-            "the index in Redis is not the v1 corpus (make corpus-index-check)"
+            f"the index in Redis is not the {dataset} corpus (make corpus-index-check)"
         )
 
-    queries = load_split(split) if queries is None else queries
-    chunks, texts = corpus_chunks(CORPUS_DIR) if corpus is None else corpus
+    # `v2`'s references come from `v2`'s own freeze file, never `v1`'s (failure mode 6).
+    if versions is version_block and dataset != dataset_profile.DEFAULT_DATASET:
+
+        def versions() -> dict:
+            return version_block(dataset=dataset)
+
+    queries = _split_queries(split, dataset) if queries is None else queries
+    chunks, texts = (
+        corpus_chunks(dataset_profile.profile(dataset).corpus_dir)
+        if corpus is None
+        else corpus
+    )
     problems = gold_problems(queries, chunks, texts)
     if problems:
         raise ReferenceRefused(f"{len(problems)} gold problem(s), first: {problems[0]}")
@@ -529,18 +626,48 @@ def build(
         todo[key] = q
 
     version = versions()
+    # Read the set to reuse from before anything is written, so a bad folder leaves nothing behind.
+    reuse, reuse_index_sha = (
+        load_reuse_set(reuse_from) if reuse_from is not None else ({}, None)
+    )
     partial.mkdir(parents=True)
     (partial / "answers").mkdir()
     rows: list[dict] = []
+    lines: list[bytes] = []  # each row as it sits in index.jsonl
+    reused = 0
     declines = 0
     answerable_true = 0
     for i, q in enumerate(todo.values(), 1):
-        ref = make_reference(q, gold_chunk_ids(q["doc_ids"], chunks), answer)
-        text = ref.pop("text")
-        (partial / "answers" / f"{ref['reference_sha256']}.txt").write_bytes(
-            text.encode("utf-8")
-        )
-        rows.append(ref)
+        old = reuse.get(q["qa_id"])
+        if old is not None and reusable(q, old[0]):
+            row, line = old
+            text_bytes = (
+                Path(reuse_from) / "answers" / f"{row['reference_sha256']}.txt"
+            ).read_bytes()
+            if sha256_bytes(text_bytes) != row["reference_sha256"]:
+                raise ReferenceRefused(
+                    f"{q['qa_id']}: the answer file of the set to reuse from does not hash to "
+                    f"its row's reference_sha256"
+                )
+            (partial / "answers" / f"{row['reference_sha256']}.txt").write_bytes(
+                text_bytes
+            )
+            text = text_bytes.decode("utf-8")
+            rows.append(row)
+            lines.append(line)
+            reused += 1
+        else:
+            ref = make_reference(q, gold_chunk_ids(q["doc_ids"], chunks), answer)
+            text = ref.pop("text")
+            (partial / "answers" / f"{ref['reference_sha256']}.txt").write_bytes(
+                text.encode("utf-8")
+            )
+            rows.append(ref)
+            lines.append(
+                (json.dumps(ref, sort_keys=True, ensure_ascii=False) + "\n").encode(
+                    "utf-8"
+                )
+            )
         if q["answerable"]:
             answerable_true += 1
             declines += 1 if DONT_KNOW.search(text) else 0
@@ -552,9 +679,7 @@ def build(
                     f"memory pressure is critical (4) after {i} references; {partial} is incomplete"
                 )
 
-    index_bytes = "".join(
-        json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows
-    ).encode("utf-8")
+    index_bytes = b"".join(lines)
     (partial / "index.jsonl").write_bytes(index_bytes)
     version = {
         **version,
@@ -564,6 +689,12 @@ def build(
             timespec="seconds"
         ),
     }
+    if reuse_from is not None:
+        version = {
+            **version,
+            "reused": reused,
+            "reuse_from_index_sha256": reuse_index_sha,
+        }
     (partial / "version.json").write_text(json.dumps(version, indent=2) + "\n")
     partial.rename(out)
 
@@ -573,6 +704,11 @@ def build(
         "declines": declines,
         "index_sha256": sha256_bytes(index_bytes),
     }
+    if reuse_from is not None:
+        result["reused"] = reused
+        log(
+            f"  {reused} of {len(rows)} references reused byte for byte from {reuse_from}"
+        )
     log(
         f"  {declines} of {answerable_true} answerable:true references decline to answer"
     )
@@ -602,6 +738,7 @@ def sheet(
     *,
     refs_dir: Path | None = None,
     corpus: tuple[dict[str, list[str]], dict[str, str]] | None = None,
+    dataset: str = dataset_profile.DEFAULT_DATASET,
 ) -> int:
     """Write `n` gold-evidence + reference pairs as Markdown, `min_b_within` of them B-within.
 
@@ -615,8 +752,9 @@ def sheet(
         raise ReferenceRefused(
             f"{out} exists; the author's marks are never overwritten"
         )
-    refs_dir = REFERENCES_DIR / split if refs_dir is None else Path(refs_dir)
-    texts = (corpus_chunks(CORPUS_DIR) if corpus is None else corpus)[1]
+    prof = dataset_profile.profile(dataset)
+    refs_dir = prof.references_dir / split if refs_dir is None else Path(refs_dir)
+    texts = (corpus_chunks(prof.corpus_dir) if corpus is None else corpus)[1]
 
     rows = sorted(
         (r for r in read_index(refs_dir) if r["answerable"]), key=lambda r: r["qa_id"]
@@ -718,18 +856,40 @@ def score(sheet_path: Path) -> dict:
 # =================================================================================================
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the workload, corpus, freeze file and references folder of this version (default v1)",
+    )
     sub = ap.add_subparsers(dest="command", required=True)
 
     p_check = sub.add_parser("gold-check", help="DC 6: audit the gold labels, offline")
     p_check.add_argument("--split", choices=SPLITS, required=True)
-    p_check.add_argument("--corpus-dir", type=Path, default=CORPUS_DIR)
+    p_check.add_argument(
+        "--corpus-dir", type=Path, default=None, help="default: the dataset's corpus"
+    )
 
     p_build = sub.add_parser(
         "build", help="DC 7: write the reference set (loads the generator)"
     )
-    p_build.add_argument("--split", choices=BUILD_SPLITS, required=True)
     p_build.add_argument(
-        "--out", type=Path, help="default: experiments/references/<split>"
+        "--split",
+        choices=SPLITS,
+        required=True,
+        help="validation; test only under --dataset v2 (v1 builds validation only)",
+    )
+    p_build.add_argument(
+        "--out",
+        type=Path,
+        help="default: experiments/references/<split> (v2: experiments/references/v2/<split>)",
+    )
+    p_build.add_argument(
+        "--reuse-from",
+        type=Path,
+        default=None,
+        help="a finished reference set: a query with the same qa_id, question, product_id and gold "
+        "documents takes its row and answer file byte for byte, and the writer is not called for it",
     )
 
     p_sheet = sub.add_parser(
@@ -745,14 +905,37 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("sheet", type=Path)
 
     args = ap.parse_args(argv)
+    prof = dataset_profile.profile(args.dataset)
     try:
         if args.command == "gold-check":
-            return gold_check(args.split, args.corpus_dir)
+            return gold_check(
+                args.split, args.corpus_dir or prof.corpus_dir, args.dataset
+            )
         if args.command == "build":
-            build(args.split, args.out or REFERENCES_DIR / args.split)
+            if (
+                args.dataset == dataset_profile.DEFAULT_DATASET
+                and args.split not in BUILD_SPLITS
+            ):
+                ap.error(
+                    f"argument --split: invalid choice: {args.split!r} "
+                    "(v1 builds the validation split only; test-split references are v2's)"
+                )
+            build(
+                args.split,
+                args.out or prof.references_dir / args.split,
+                dataset=args.dataset,
+                **({"reuse_from": args.reuse_from} if args.reuse_from else {}),
+            )
             return 0
         if args.command == "sheet":
-            return sheet(args.split, args.out, args.n, args.min_b_within, args.seed)
+            return sheet(
+                args.split,
+                args.out,
+                args.n,
+                args.min_b_within,
+                args.seed,
+                dataset=args.dataset,
+            )
         result = score(args.sheet)
     except ReferenceRefused as e:
         print(f"REFUSED: {e}", file=sys.stderr)

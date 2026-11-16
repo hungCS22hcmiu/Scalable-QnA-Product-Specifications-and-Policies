@@ -29,6 +29,7 @@ from pathlib import Path
 
 import cache_reset
 import corpus_gate
+import dataset_profile
 import judge_references as refs
 import yaml
 
@@ -257,8 +258,12 @@ def build_manifest(
     ollama: Callable[[], dict],
     repo: Path = ROOT,
     now: Callable[[], str] = _utc_now,
+    dataset: str = dataset_profile.DEFAULT_DATASET,
 ) -> dict:
     """The manifest of a finished run, as a dict in the order of interfaces.md section I.
+
+    `dataset` is the version the run names (`DATASET_VERSION`): its freeze file is
+    `data/{dataset}-freeze.json` and its workload `data/workload-{dataset}-{split}.json`.
 
     The injected callables keep the unit tests offline: `git()` gives `git_sha` and `dirty`,
     `redis_info()` gives `redis_version` and `rdb_last_save_time`, `envelope()` the ENVELOPE line,
@@ -276,8 +281,15 @@ def build_manifest(
                 f"the gateway log says {key}={log.get(key)} but the records say {run_arms.get(key)}"
             )
 
-    freeze = json.loads((repo / "data" / "v1-freeze.json").read_text())
-    workload_file = repo / "data" / f"workload-v1-{split}.json"
+    prof = dataset_profile.profile(dataset)
+    freeze_path = repo / "data" / prof.freeze.name
+    freeze = json.loads(freeze_path.read_text())
+    if freeze.get("dataset_version") != dataset:
+        raise ManifestError(
+            f"{freeze_path.name} is the freeze of {freeze.get('dataset_version')!r}, "
+            f"not of the run's dataset {dataset!r}"
+        )
+    workload_file = repo / "data" / f"{prof.workload_stem}-{split}.json"
     run_file = freeze["run_files"][split]
     return {
         "manifest_version": MANIFEST_VERSION,
@@ -287,7 +299,7 @@ def build_manifest(
         "arms": run_arms,
         "envelope": envelope(),
         "redis": redis_info(),
-        "corpus": refs.corpus_block(repo / "data" / "v1-freeze.json"),
+        "corpus": refs.corpus_block(freeze_path),
         "workload": {
             "file": str(workload_file.relative_to(repo)),
             "sha256": refs.sha256_file(workload_file),
@@ -383,6 +395,50 @@ def check_manifest(run_dir: Path, log_path: Path | None = None) -> list[str]:
     return manifest_problems(manifest, run_dir, log_path)
 
 
+def freeze_problems(manifest: dict, repo: Path = ROOT) -> list[str]:
+    """The manifest's corpus digest must be the one in `data/{dataset_version}-freeze.json`
+    (interfaces.md section I, v0.38). A run whose manifest names `v2` and carries `v1`'s digest, or a
+    freeze file that has changed since, is refused. Returns the problems (empty: it agrees)."""
+    corpus = manifest.get("corpus") if isinstance(manifest, dict) else None
+    version = corpus.get("dataset_version") if isinstance(corpus, dict) else None
+    digest = corpus.get("snapshot_digest") if isinstance(corpus, dict) else None
+    if version is None or digest is None:
+        return []  # `manifest_problems` already says which field is missing
+    if not re.fullmatch(r"v[0-9]+", str(version)):
+        return [f"corpus.dataset_version {version!r} is not a dataset version (v1, v2)"]
+    path = Path(repo) / "data" / f"{version}-freeze.json"
+    try:
+        freeze = json.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        return [
+            f"cannot read {path.name} to check the corpus digest: {type(e).__name__}"
+        ]
+    if freeze.get("snapshot_digest") != digest:
+        have = freeze.get("snapshot_digest")
+        return [
+            (
+                f"corpus.snapshot_digest is not {path.name}'s: "
+                f"the manifest has {digest!r}, the freeze file has {have!r}"
+            )
+        ]
+    return []
+
+
+def check_run(
+    run_dir: Path, log_path: Path | None = None, repo: Path | None = None
+) -> list[str]:
+    """`check_manifest`, and with `repo` also `freeze_problems` against that repository's freeze file."""
+    problems = check_manifest(run_dir, log_path)
+    if repo is None:
+        return problems
+    path = Path(run_dir) / "manifest.yaml"
+    try:
+        manifest = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError):
+        return problems  # `check_manifest` already said so
+    return [*problems, *freeze_problems(manifest, repo)]
+
+
 # =================================================================================================
 # What `write` reads from the machine
 # =================================================================================================
@@ -461,6 +517,7 @@ def write(args: argparse.Namespace) -> int:
         redis_info=redis_info,
         envelope=lambda: checked_envelope(args),
         ollama=generator_block,
+        dataset=getattr(args, "dataset", None) or dataset_profile.DEFAULT_DATASET,
     )
     problems = manifest_problems(manifest, run_dir, args.gateway_log)
     if problems:
@@ -489,6 +546,12 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--run-id", required=True)
     w.add_argument("--gateway-log", type=Path, required=True)
     w.add_argument("--split", choices=SPLITS, required=True)
+    w.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the version the run was made on (the Makefile passes DATASET_VERSION)",
+    )
     w.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     # The same arguments `make env-check` passes.
     w.add_argument("--frozen-np", type=int, required=True)
@@ -503,13 +566,19 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument(
         "--gateway-log", type=Path, help="also compare the log's run and arms"
     )
+    c.add_argument(
+        "--repo",
+        type=Path,
+        help="also compare the manifest's corpus digest with this repository's "
+        "data/{dataset_version}-freeze.json (the Makefile always passes it)",
+    )
 
     args = ap.parse_args(argv)
     try:
         if args.command == "write":
             return write(args)
-        problems = check_manifest(
-            Path(args.results_dir) / args.run_id, args.gateway_log
+        problems = check_run(
+            Path(args.results_dir) / args.run_id, args.gateway_log, args.repo
         )
     except ManifestError as e:
         print(f"REFUSED: {e}", file=sys.stderr)

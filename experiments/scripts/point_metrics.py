@@ -56,6 +56,8 @@ POLICY_PROBES = ("policy-condition", "policy-region", "policy-kind")
 SPLIT_FILES = {
     "workload-v1-validation.json": "validation",
     "workload-v1-test.json": "test",
+    "workload-v2-validation.json": "validation",
+    "workload-v2-test.json": "test",
 }
 Z = 1.96  # R8: 95 % Wilson, and Newcombe's paired interval
 

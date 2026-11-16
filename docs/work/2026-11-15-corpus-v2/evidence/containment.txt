@@ -1,0 +1,184 @@
+v1 files (data/v1): 164 = 152 products + 12 policy documents
+v1 files equal in data/v2 by sha256: 164 of 164
+data/policies-v1 files equal in data/v2 by sha256: 12 of 12
+
+data/v2 files: 302 = 277 products + 25 policy documents
+department   v1 products v2 products v2 policies
+electronics           38          38           2
+furniture             38          38           3
+laptops               38          38           3
+phones                38          38           4
+cameras                0          25           2
+gaming                 0          25           3
+mattresses             0          25           3
+monitors               0          25           3
+tablets                0          25           2
+total                152         277          25
+departments in v2: 9
+files in data/v2 that are not v1's: 138 (125 products, 13 policy documents)
+
+per file:
+equal    a0942e297de944b115b347203e0ad2f57af6408928eae63d2742ea111ee0e017  policy-return-electronics.json
+equal    b87767553ab1395e8bf7eb42379c221778f869de191ccf3663aba4011bbd2a64  policy-return-furniture-opened.json
+equal    fe3a48779712850f7d27ef8456ded9500cbc1de40ae4815989a1e5b620578c47  policy-return-furniture-unopened.json
+equal    7f826001ebe4807d73bcb9a3d985c7472dc4c5b626af39e74227a7ae7f29d227  policy-return-laptops-new.json
+equal    c26faf1441edea081f5dcede99dbf52d2945808d33a34e623f44aa25eb81e8d2  policy-return-laptops-renewed.json
+equal    7802e22ebe404e4df55bdb9ddf34d6a5cdb1af277e106e2f3a95389c63a37ac2  policy-return-phones-opened.json
+equal    17bc19bc44203142700a576ab2ce1cbf16508ce53f58ce604668eb6134ac3f71  policy-return-phones-unopened.json
+equal    eb8277af49f6ac1f03d9c5b4174a22d8ce692964a20b89481308dc6a6048cacf  policy-warranty-electronics.json
+equal    6c0c0a7cbfd7aa5c94deb58076d2bfbaf6e69f2e8ef7a655e4aa1d297ad5bf85  policy-warranty-furniture.json
+equal    d8fa0adfbdd9dee47c6fd13697861cf18acef22d586f4fd4f52b52b196a67c01  policy-warranty-laptops.json
+equal    558bdcebf97008eea77e23bdf395f54de4785f0d98c3ee5657aefe1baf7d0fae  policy-warranty-phones-domestic.json
+equal    c9b826c464ea33bbb7e865bf7af67029ab09a3853d050754c8d0d4102dc1dd1e  policy-warranty-phones-international.json
+equal    9036f4744338a75e34b7eef6c3928ce04ff43d4b9e5e48a0a605b7588588b327  product-electronics-b000tnfaq2.json
+equal    d3d24e2f21cabec56a395b91b82455853d063bcd46a52cb0e3c75fca9088010e  product-electronics-b002ixeb1g.json
+equal    97234e7049c3c4da1ab6f5407e1a284038c01c1aa52cd6ed539d25874a1a00cc  product-electronics-b002v5oyhc.json
+equal    a7c3f7ae99c9a1d4558d6a0f6d2fb02b61a045345d94db680f616bf152a81ed5  product-electronics-b00awkbz2a.json
+equal    289de7e9fe1b9a4ba627f502217576964e0a2fbbf99294db6e9712c0ac4c3ae2  product-electronics-b00dwgb6cu.json
+equal    88d8edd4390c8829b500f6a6db5ac5b75af7ac217174e4d14c09492df80f4a73  product-electronics-b00g3kytjo.json
+equal    ebf84272d7518eed5c268c59a288c60c65b45217303cd5497bad2032fbc6891c  product-electronics-b00j5l0fmi.json
+equal    434aede155dd4ab44801734c76e81f2dca8bb2b0fc6b9730ca39ce89cbb7af47  product-electronics-b00lgzvlmo.json
+equal    e3646984d6cf76a7f6501a86cc38eeee99d2b8385b1b10f1135e3bbe8f30d9a9  product-electronics-b01c9cyh1e.json
+equal    715635dc25f857ffb08391f085e5deabffe6b891bb3fa368ca53930b5110eb6d  product-electronics-b01cjg3lf8.json
+equal    ef6fde70f0de0aa1196c26f7897489636f89216744c7839bf97891c218a785c0  product-electronics-b01gu9efvy.json
+equal    c1982d1383f078d91dd0e55d37a3fc646fa06f19af560de19fdd63c812b9abe9  product-electronics-b01id5q746.json
+equal    869029483ec507050b385c0e1508fa91ad14b7aef7565cf96616880bed1cc6d5  product-electronics-b072pcxs5t.json
+equal    50c62ee1c65314f84b7df1cdbc702e50aea0181e97d9a54593c8f29dd49bfb6c  product-electronics-b074lwd534.json
+equal    7526ea741bd2d211e296f14ccc15bb895b88165c9c0a1c8bf875795eb7a6cf5c  product-electronics-b079jfb616.json
+equal    533b15b989e410fc9951e2c9e47dff4858692a617d976d55500ec21d613e2d38  product-electronics-b07b4wnpmf.json
+equal    6b2a3b2d6fede2407d8f1d56687c05182c297b4ecd74eff9ec46ab6e75e41345  product-electronics-b07b63r768.json
+equal    3932d5a3ea143f9580b643fc7364f36b33f41f29078319c2b570fcf4d4180cfa  product-electronics-b07dxvcy33.json
+equal    a2088e4b6d891c4d974f1253c1386ba637e4b4456ef85b913c9d28b352951385  product-electronics-b07hczv3zg.json
+equal    7107e82c4778cee6d6be1c07e03cab113d83b3eb4c3904c1aa3cbbd09a560015  product-electronics-b07jgrd2qr.json
+equal    ac470e89614af0ef712248c10049bf188af811caca1b9566590129382732d1e4  product-electronics-b07kklr96g.json
+equal    af18e4f6aad87cd4a260ac4c52f410d9bb5ae3c8766e3b03c92482a526df96a2  product-electronics-b07pw6gctm.json
+equal    0c6c19202111b12dbe05c5bbe238c90d6062bdd1e2ec16383c98834f54bc882a  product-electronics-b07qnzvw41.json
+equal    345ee4c0f7a1833667eee04ccdc8ff21ce775b24b28606d267831d6a316a00f8  product-electronics-b07r8pr5yz.json
+equal    546f52e54f06171eb8d6c9ee5909bdc4edaa15b0f9ecabe1a5b391e9823033e9  product-electronics-b07sb5c76y.json
+equal    416abdfd846de6aac30d0c384b34940dbf7fef50ee3d71d4a1ff0f76c974588a  product-electronics-b07smb3l53.json
+equal    ca7ba2387b4e9e0f3ef8bd27eaa9d6337d4d7c1678b4ad336f37904775eaa4c7  product-electronics-b07ssbccbr.json
+equal    228f6c6f5b421da3de28e95006edc978874a42e9af03a7efeea113cf489dd1aa  product-electronics-b07t96c77c.json
+equal    a78088ce92dd2f85fe2a86c9880e9ea28e166ecd137b074edff5167a9fcb8e8a  product-electronics-b07vsr8tx5.json
+equal    3131a3876b311c0b1fb58bdccd6835de30b205556a2d91041aba3c1b33559814  product-electronics-b07w68vfgl.json
+equal    d4f095538f95633e37a824b97f7a9e20a6ff46d45933cc45d3265126b1004936  product-electronics-b07wnp64zn.json
+equal    efdb3bf737778c51472e222f392e9f54e726b9fd95df5f8831ef3ad087671e33  product-electronics-b07xqd98hz.json
+equal    a9c94bf5dddf6957bb9406b57c231efcc4603b9dbe58bc99ec1e398d62e0c1c0  product-electronics-b07zj7qg33.json
+equal    023e21725b05ffebbff89638568b77d66f305bafcefa6959b30cf4e4bf2c5fb1  product-electronics-b081pspwj9.json
+equal    5acf2ed5d27293bb053c382c87bc08c7c6ff73fcd87b80d0121cfd111779e041  product-electronics-b0836kqc7x.json
+equal    262461beb616b49c7bd651e4b1cdcdb96946f13e10b558077a6d9ee0e5fd2f36  product-electronics-b085lrk69v.json
+equal    2b870c2a27794ebe5e55c7dc5df0059621a7b20ad039d0946a87dce18d121224  product-electronics-b08857zhy4.json
+equal    9967e8c23c128f5ee1a6ed118c3ce03000c6e3eab3090bd9b57adaa4b3c3d002  product-electronics-b08bfjytvv.json
+equal    8d08056d9b6d33c9bbaeaf49e00e627f54454c5d4052c0938f29f4184739be3e  product-furniture-b000as7sy8.json
+equal    c1b65adc93a615e7669a778777608c1a3652ef59383ae06773a7a8c5c05fae9d  product-furniture-b001e4w9zk.json
+equal    4e56bba0f0d17aad536f169bda6f21a8c4e00fe9df57a057665ebf444962e9df  product-furniture-b0034jxwwc.json
+equal    ecbc5ea128c4cebce78fc01358e570ac8194980db6a1282a4d83e2660127a80f  product-furniture-b0038apxjc.json
+equal    96cdd3692dfd0f9e5fa4bda5f29a28afd733a76334d2437e970340e90bd5594e  product-furniture-b003rb9cy4.json
+equal    ba3e5689ab92918e2b91f3d19b1a55617355adb412aac05c30db39d16694828e  product-furniture-b00595y8ay.json
+equal    acc2efe85eb28daeeedea3978f8c06c542af6069c6637958aaae907e9d0817f8  product-furniture-b0080hbhd4.json
+equal    f2c74f7e89a7beb70f9b5d2a21c4a4ac8c1dff9b8ebff1d9bafb7aa90f1810ee  product-furniture-b009twirsc.json
+equal    37471a18f8a8baa30f253d035e4c4e76113825425aab1309a61a47f352846371  product-furniture-b00a89kol8.json
+equal    798a4769651835c06742c9b52f8df61e8a9b0dd29d2997c19993adcf57785a73  product-furniture-b00fhxi5lq.json
+equal    82cfb5bd560bc32fc7ed42901c0f6a0dbbd9d09eaad058a0b93db6ac62ad98f8  product-furniture-b00hdrirjy.json
+equal    26e95f78a5e4b525b4e5637d06f280a0386295dcf32c91bad4a56c20b72bc48f  product-furniture-b00m339l98.json
+equal    f2ee81bc3d22f2e5ab3b654f3eaa6147ec096b4948e28b71427477bedb730857  product-furniture-b017v2il96.json
+equal    cd32e6aef803d35c031127b0092acb413d9bf5d11dffaaa2884c1d4a2124e62c  product-furniture-b019x98zxm.json
+equal    3b16b3070e6435e9b576cabcf13be8c09c441fc28da2cf89b0daa84ed6f185ff  product-furniture-b01aystw6k.json
+equal    fbecdd4bd2212b38ce95fa3e8e91edc4976a8d988e2211928c757e43d141470c  product-furniture-b01bg09rbu.json
+equal    fecc6ddd4d5ae47cbd0801e0e177d1e5d9248ba02ae78b99a4e8cbc08455fde7  product-furniture-b01n45tmg8.json
+equal    a9f899894f9e3fd64f361dab71ea03fd984ae6457dafebc57837b0001a997f2a  product-furniture-b01n5nzrxo.json
+equal    50779a6028a868fc4193cc2b39d4704218ef4565e5566b013a5764f8d4bcd85d  product-furniture-b06wgp41c1.json
+equal    08ed96666e4f5310265e598afd13fc004342f352c4e29c4e711dd712f9137fd3  product-furniture-b06x956grh.json
+equal    6e9d685454c9fb5a195ad8eaea24691973f31c51a8ee94b5f71a2cf4c801b283  product-furniture-b071ryk3wx.json
+equal    e3736ead8d2af3a94eae6139dad9a2bf2349258b39ccf0ebaf572fd85a97ee2c  product-furniture-b071vtgtp9.json
+equal    47b788d70d0c174ba8ebcdca01b120211d44088d89710ee4f07b584854644c5d  product-furniture-b0725jxs9v.json
+equal    be455888e7971d1c00dfc62b3b66a058f45491f4207292d7e5b61a6b652f9332  product-furniture-b072bn36b3.json
+equal    b0f7399fea7e0a98f8b31a5aa1f8c4f2a87722511afb79b63b098c87f29d0302  product-furniture-b072lbj9w6.json
+equal    0452d0983a0a23ea41e48ef73d0f73073aa0d2f72d3b0157842491967810d8fe  product-furniture-b0761m2m17.json
+equal    49ebbe9540d83f8f9ebf0dcf3fe6d9b2f9df4ad59715cb4bf54e72e1f0d38093  product-furniture-b078tp53l9.json
+equal    fdc98f855d27f50537b3365bb0d1e3eb9e84813236e3141a95fdd83cfd64b8f9  product-furniture-b07gbsvygk.json
+equal    44ac0abfa4cd6d9a0cae5bcb20c6fe336bf3439b34fb3add111fbd04da2d431d  product-furniture-b07gdkcnsc.json
+equal    737405782e3ebd4c46788a59116552bd4d4dbf0f7b1d4d805058910849026a64  product-furniture-b07mgplqf1.json
+equal    85e96462149895a632558924dc6e36158844283e481a0d4c5065717dc55f3b3f  product-furniture-b07sq5q4m8.json
+equal    9a70e53f23b419a549169fe05cd696088401e314eb3614d05182b3653e2a125d  product-furniture-b07t6gzpqj.json
+equal    891950b81854fd31ad6699b6a8e240ab2a7e5d734d391eb8a361ab12915535c4  product-furniture-b07vyjmdht.json
+equal    220f0b0f12e529ca2bc54d26e278c4a49e147b7820a1bbab0c908ee1dc3a7dbb  product-furniture-b07wd8l36q.json
+equal    353d3c8b3f689979cb37736e84b4579e934ea0c39739831e5f498aeb01de3599  product-furniture-b07x3vtl53.json
+equal    c38800d085a3246134341bfa3e917d577f604e3e8f557d1fe861bb4bc9e42764  product-furniture-b07zq2zxjd.json
+equal    233835c453d5074364ade28f6a349903cf522574a05d7cdb8112de9dd3a418e4  product-furniture-b081vfggrk.json
+equal    a21ed7048248f86cc07051f45727a45562e4e1ae8e002c2fca74273ad2f8b129  product-furniture-b08d67pqqb.json
+equal    dacebea9997bcfb171d181dd455dfed7408099bc47276f829e0d93638f4301bd  product-laptops-b004gmsh80.json
+equal    adcea4c4dea1a55cc8f6517b44eaf7a9c9d8278cc32be720a2a5af654adbcb7e  product-laptops-b00ep09b4m.json
+equal    b785fd59d6d5304737bfaf70eddfbb66e0b48e5306091639444834495db977ac  product-laptops-b00i16k4kg.json
+equal    e981e6878ca7ce76cc1c44f71ebc38db08119392b7d9dc6e94c11b01f36ca919  product-laptops-b00mdn3770.json
+equal    8944b9115950c9122a8b60e57884b152173a6a0cc405875312cbdadeb4342557  product-laptops-b00pjzudh6.json
+equal    540590c5604e1a5b07fede4cefcfd29e6cc4fb5d9d56ca62b3c866e4b41a8bca  product-laptops-b00yfpxh9c.json
+equal    689c36c110583279e9a9968328717af6a66e118a0900fc43cdbeb6c2487ae446  product-laptops-b016p0c9m0.json
+equal    3087ff3334b7fae5108c54aee1c214fe6892df600a275dc57087c41343a42cc1  product-laptops-b019wsco90.json
+equal    fffa59a55e62c64b678f0613c92f7a2efdcde86c1160ff8675fdaed1435ea565  product-laptops-b01b1yyksg.json
+equal    35c9a092993bbd68d67e419953fbdbfdcf6f57f77416f1546d0143e12b7d9d82  product-laptops-b01bm8g3uy.json
+equal    0512d353adcbbe5d0cd287dd32976c0e6e7b81add289db463b87c26bec692dd4  product-laptops-b01d26f22o.json
+equal    4498142301fb3562a8bbb10241f2a98e1b40db2d5b9e2b0789c6997cd21dc5ad  product-laptops-b01doa6gak.json
+equal    db7c10bb4d42696cc233634554d9301fc7924d57fd2204d496bd25220e775f2b  product-laptops-b01duxkc9c.json
+equal    644c01e84f6b2c2df40a01b0ed80f12a36dad055cb103d0eadfc4730f59a72c7  product-laptops-b01is33olc.json
+equal    6b03a678cae66507fb03d0e24a28aed81c75a8387f17e4f44734c37ab2182f77  product-laptops-b01jgw5w1y.json
+equal    c5ff676c50811722dcd9b0ffca2805d0d87f110a8ccb030dc17942dbb65e8bb5  product-laptops-b01kbzjmr0.json
+equal    bbb64e3e00cd717033e58e0ccb3fb6324b04721963796fd509e0df4e1ca78242  product-laptops-b01ld4mgoy.json
+equal    33ad48c189c88d29ab17cfe4aaf9c305f567cbf545c2cae7e9c20277a7407da9  product-laptops-b06xgz622v.json
+equal    10109dccb17d81040c45a37e4732959892584a9a8a28570c00c84686ef808a5b  product-laptops-b06zzd3tvw.json
+equal    9713745f4193a3fee59a44c2ca36d41bf498739147e54d3afb090b015bd8ce81  product-laptops-b07bknwvrt.json
+equal    21528e7996b21b69a98614b3f539fb7824ecf9ff5ce0b16821a0fecc9dbff154  product-laptops-b07bp9b1nt.json
+equal    63d4d13ce21150679f8be7cb7fa7d34ef6f9da2491179e244729de5b665b3bb0  product-laptops-b07c6x2btw.json
+equal    e3605290c48e45c796b32b29d66df73d1704993e74b42ced1be5a637eb5a5997  product-laptops-b07c9lc13c.json
+equal    95aff656918bb46e4333974c22b7ba9b46fa7f8af31f60b6f2c08d4620813a71  product-laptops-b07dl9lq79.json
+equal    f77d122601d00abed0db29d4834b68618cca63da65026ccc6212ad27bdb9c183  product-laptops-b07hzk7d2s.json
+equal    20f1e79b5c5441ce6d186cde7809fad1f97e49b46f1374a3b89e2318f531a339  product-laptops-b07jfbvvkg.json
+equal    c94b57e3ddafe151306a4d711f6d34d170e7fccc3227abb0e2108f2ce86adf62  product-laptops-b07jx12scl.json
+equal    99332d5c1622ccedcaca06f1f027a4f36d49af01ee97094f165729ead519db81  product-laptops-b07k238ls2.json
+equal    4480dc0f01efa9a235ef87fd551637482acb7ab39dc8bb9b3141c4691f321063  product-laptops-b07l5mpbs7.json
+equal    7db157980361e01a79e0a2c0dff3a71439787245303f1fed38bfa370873e11a5  product-laptops-b07mrcb6mg.json
+equal    f509ea723690f58ff0bedc0497f27454bd0cff93d01a00a6b8511efab828a941  product-laptops-b07qvm5x8w.json
+equal    82160426936d7e5e00a32871315f888b5c10de3be65a1c3e5b0ab40c95ba7d62  product-laptops-b07s5b2dhg.json
+equal    4e2bf55c4733263d1a790ce021d102bba81ad295b0847b22f338b095827f57f8  product-laptops-b07t3lbc46.json
+equal    a336b6a399d40cf8272d1477d1629ebdd06dedb943bccb6e72ae708388d2cee4  product-laptops-b07txh2ysh.json
+equal    b8a3aa4853723bffcc26f5ac659aac9037cb414d568293f6eb4a497da833f8d6  product-laptops-b07wgqwnlf.json
+equal    b0c312a6a67a81d5480e374ae80054cc1708fe49ebc05b820a24cd40b78be5eb  product-laptops-b07ynhxx8d.json
+equal    45ae8d45ec080ec9435f81a1e49c7c03af90e9fc10828f70ae45952691983aeb  product-laptops-b081d7c6cd.json
+equal    a43699ec3d94b1312a35265d88d40814426e0b7c867bcd7de33419ce04ccd2d1  product-laptops-b085b63qyr.json
+equal    4940345a6d1e61e519091679592d0e9da75e4778b1183548612014333a3e761d  product-phones-b00485cghs.json
+equal    69b6408aa89ac76af67c67d9856735956239da70f8905da4a2cc1e327e44d04d  product-phones-b004b9qnjs.json
+equal    4d6844018c496e4daeb466141d2db4512db19f32fc1b2c396e67117edde074ca  product-phones-b008om1nu2.json
+equal    d2f2070121b170e478787664ca197b5ab1caf6e361e31599b4908d6d1f016da5  product-phones-b0092zx2q8.json
+equal    11b1025ab7df16c3fb7adb6655cea83f516872d2af8c0ba23d637e308f1f0039  product-phones-b009dhb2h6.json
+equal    8387e785d25c85a9836cbb73255aab9168e224b1e9eb9b720bdecf0f17bf115f  product-phones-b00b5081mi.json
+equal    fc0c7a0ca7f0191eabfc2efc4d8245cf2c4a6d8dac81f2ce7a08adf5e450f65d  product-phones-b00ek5fah4.json
+equal    39eb9f69dcf590d48b6c6ea6d311bf5fd2a663e1ba4130892d863aef3b5ef1f8  product-phones-b00f3j3ao6.json
+equal    e4a7bb79368a9593374dd5a30d3d90c0083553b47110159cdc9ad1db7ae7fb6c  product-phones-b00h54qkda.json
+equal    3452bcb0a99db6e291d7c069b60dc9e2c9de7e0e5ffa129a3af2d9616fca4902  product-phones-b00o3df9ow.json
+equal    a6b139ba53a51fa2ac359af9660eb2bfe13ef3641db9d621c5e476f92ee34db1  product-phones-b00rdti6j8.json
+equal    3c2ddfe9e850590cc1a58be2e93a3f8cda6eba4a8794d6f3284b046a21d067f1  product-phones-b00vxjkmg4.json
+equal    b77deb36972a75f4f33902a713722f1e7448aabaeb57abb5ace7bd5ad9345f13  product-phones-b00wb09j86.json
+equal    1024e3cc76869d9db7533bc39ea7db5755e244749e7e0599e5e971a3239233bd  product-phones-b016bws5a2.json
+equal    094534167dfa2056ba335f2d0004578569f352a707399b2b5071229c2681875e  product-phones-b01bukh344.json
+equal    4e5697735a2fdbc227759fed17a8df11c005270f29d769b24c268b3c26214315  product-phones-b01d1j68am.json
+equal    d616de7b44ddae446ecb6c51ef5d4ce562f20f16df7d8b21eba2ad4d89d6b8bc  product-phones-b01j6ms6bc.json
+equal    ef01f9c8fa22ad85946852d055783d91a1e2f7848513c89abdb8bf5faf9418ae  product-phones-b01lz4y41m.json
+equal    94a90e47b5eea98fbfd51f97415cb9f33ee220d47c74691152335023e9b68579  product-phones-b01m0vogs8.json
+equal    3da9f56f91c0b61136387eb2a501cc510ef1ba160ab7de514dd85b4ffbb346b3  product-phones-b01m6ebe0i.json
+equal    74fb1e01bb89fa18c6c4de46d97acd916a13197470872289c88608ee464729ca  product-phones-b01n8tera1.json
+equal    0f44bc19fed1c75b05e9f3b646488416a01f5074c2dd6fae99b04ed77fec9c66  product-phones-b06x928n4g.json
+equal    3980532f4703b7a3458ff70c27d653542d758bcc04d9ff872544f658ce29e805  product-phones-b072v2bnm6.json
+equal    cc074afb85e69946dcca8801d18bce9006c52b3558352e498910b09a2cf88905  product-phones-b0743p5dj2.json
+equal    8ae206e4a941af2d283f729a3f5d61ff53f419164c0709305bcbccb326657bbf  product-phones-b075qmrlmy.json
+equal    dc553da21bd774f9ce4211f09a030c5f3ba2bfc1b26c70cae14f90cd759b8b21  product-phones-b077qk7nmx.json
+equal    956decdaa3aebe2a3a60bda4b444ab90ed50b0c962114b2462d66e460f91948a  product-phones-b078yxhdxz.json
+equal    7d1f1096718740019b0152d5759d2092c9bc3a1601dddc7b0e90efa0924b304e  product-phones-b07ck7kb95.json
+equal    14852ba41f5d92128ccd5766b6b162f761f303df383190094eed7287b276c6f9  product-phones-b07dpvx3q1.json
+equal    3e0d1687eca2e60ad2643611abb8b6f2055c74ad7d3bcae67737a3e962904b7a  product-phones-b07krmvqy2.json
+equal    e25d1237ad31645a7748771e637069ddecaa9cc08cc55dd015fc6280f017a1fd  product-phones-b07p1bknhp.json
+equal    e071e58e76bbb0fa5b89fb3cb1a23f936908fb357bd6c2343479fc5ae1fb8ad5  product-phones-b07s471fs4.json
+equal    57bbc0a81686a6395bca6d0430dc13657ad86c3c451dd1d0960593deb3af16f9  product-phones-b07v321mqn.json
+equal    c870cad34022bff06f63197efddfb5c9e755555347b477682e2856746c40a6b1  product-phones-b07wksvf6x.json
+equal    32cf39e2015a5237b876e0a0d0eb4560f3877b41613f23b9682675dd023e5c2a  product-phones-b082mggcbc.json
+equal    4a6bb40f4b2e1c19a6780b3491ec9de133871147df89501e35364784c8cb8d91  product-phones-b082w6rv6w.json
+equal    d281e95d18d11bb151f6f4f1bd769c65737ca5c2800bba90eadfd14cb2a71bed  product-phones-b0845lykw2.json
+equal    2a1019e1a5d5ae4df43a9b79bf8390f22f2a57b6109e9667d7d67c9e6bdde4f2  product-phones-b087fx79pj.json

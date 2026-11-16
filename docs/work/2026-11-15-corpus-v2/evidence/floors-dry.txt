@@ -1,0 +1,45 @@
+# dry count: the per-split strata of v2, projected (plan step 5.3). `citable: no`.
+
+A projection, not a measurement. v1's 1,274 queries are kept as they are. The new departments'
+queries are projected with what v1 measured per product (rates below), the open D and policy-cell
+tasks exactly, and R12's quota and partners; each new unit gets its split from the build's own rule,
+continuing from v1's. The assumption that settles it: the new departments yield per product as
+v1's four did. The real build is the check (`floors`, plan step 5.10).
+
+## Constants
+V2_FAR_PARAPHRASES_PER_SEED 3 · V2_D_PRODUCT_STRIDE 1 · V2_D_PER_PRODUCT 2 · R12_PARTNERS 6 · R12_PAIRS_PER_LEAF 30
+
+## v1's rates, per v1 product (152 products, 1,274 queries)
+products 152.000, seeds_per_product 1.303, close_per_seed 1.000, far_per_seed 0.990, far_c_share 0.061, look_per_product 0.651, natural_a_per_product 0.355, natural_b_per_product 0.066, unanswerable_per_product 0.618, swap_different_per_try 0.162, cell_a_share 0.193, label_targets_per_product 8.816
+
+## Pinned split: 118 of 118 v1 units are in v1's map
+New products: 125; label targets per product, v1 8.82 against new 10.02 (a sign of how much the pool offers, not a yield).
+
+## Per split: v1 + new (projected) = total, against the floor and the floor + 10 %
+validation A          371 +  456.1 =  827.1   floor 400   x1.1 =   440   ok
+validation B-within   124 +   79.7 =  203.7   floor 150   x1.1 =   165   ok
+validation C           83 +   82.2 =  165.2   floor 100   x1.1 =   110   ok
+validation D           33 +  112.0 =  145.0   floor  60   x1.1 =    66   ok
+validation B-cross     11 +   51.2 =   62.2   floor  50   x1.1 =    55   ok
+test       A          390 +  477.1 =  867.1   floor 400   x1.1 =   440   ok
+test       B-within   148 +   78.9 =  226.9   floor 150   x1.1 =   165   ok
+test       C           67 +   80.5 =  147.5   floor 100   x1.1 =   110   ok
+test       D           36 +  114.0 =  150.0   floor  60   x1.1 =    66   ok
+test       B-cross     11 +   53.7 =   64.7   floor  50   x1.1 =    55   ok
+
+## Total: 1274 v1 + 1585 new = 2859 (range 2500 - 3300)
+validation: 622 + 781 = 1403
+test: 652 + 804 = 1456
+
+## If the new departments yield less per product than v1's four (the seed-based rates scaled; the count is not changed)
+x0.9: total 2748, lowest B-cross 57.8 (floor 50, x1.1 = 55)
+x0.8: total 2636, lowest B-cross 52.6 (floor 50, x1.1 = 55)
+x0.7: total 2523, lowest B-cross 47.4 (floor 50, x1.1 = 55)
+
+## R12: 160 seed pairs, 6 partners each, v1's chance that a try answers with a different value 0.162 -> 105 B-cross probes. B-cross reach (cosine >= 0.85) is not projected: it needs vectors.
+## D: 226 new D questions (every 1 eligible new product, 2 each).
+## R11, real wording among the policy A and C queries: v1 57 of 171; 55 new ordinary cells (165 queries); v1's measured share of ordinary cells with a fitting real question 0.386 (by shape, under v2's condition rule) -> 68 real new queries; projected share of the whole workload 125 of 336 = 0.371, against the floor, v1's own 57 of 171 = 0.333. An upper-bound style estimate: it counts a cell as real when the pool offers a fitting question, and no R12 or R13 constant moves it.
+validation: 63 of 174 = 0.360 (printed, not gated)
+test: 62 of 162 = 0.383 (printed, not gated)
+
+every projected floor clears its margin

@@ -29,6 +29,7 @@ import bisect
 import csv
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -43,6 +44,7 @@ from pathlib import Path
 
 import check_policies
 import corpus_gate
+import dataset_profile
 import select_pqa
 
 REPO_ROOT = select_pqa.REPO_ROOT
@@ -76,9 +78,13 @@ D_PRODUCT_STRIDE = 2  # D_PER_PRODUCT for every other product, in hash order
 UNANSWERABLE_SEEDS = 13  # per department
 UNANSWERABLE_PARAPHRASES = 1
 RELABEL = 40
-R2_UNANSWERABLE_SAMPLE = 40  # per department: the R2-unanswerable questions pass 1 labels
+R2_UNANSWERABLE_SAMPLE = (
+    40  # per department: the R2-unanswerable questions pass 1 labels
+)
 NATURAL_JACCARD_MIN = 0.45  # select_pqa.ND_LO
-NATURAL_JACCARD_MAX = 0.99  # select_pqa.ND_HI: an identical token set is a duplicate, not a pair
+NATURAL_JACCARD_MAX = (
+    0.99  # select_pqa.ND_HI: an identical token set is a duplicate, not a pair
+)
 NATURAL_PER_PRODUCT = 3
 MIN_TWINS_PER_SPLIT = 30
 NAME_WORDS = (2, 6)
@@ -90,15 +96,103 @@ R10_NGRAM = 4
 PRODUCTS_PER_SHEET = 8
 
 CONSTANTS = (
-    "SEED", "MODEL_ID", "SPEC_SEEDS_PER_PRODUCT", "PARAPHRASES_PER_SEED",
-    "SPEC_LOOKALIKES_PER_PRODUCT", "POLICY_PRODUCTS_PER_CELL", "TWIN_PRODUCTS_PER_CELL",
-    "TWIN_WORDINGS_DEPT", "D_PER_PRODUCT", "D_PRODUCT_STRIDE", "UNANSWERABLE_SEEDS",
-    "UNANSWERABLE_PARAPHRASES", "RELABEL", "R2_UNANSWERABLE_SAMPLE", "NATURAL_JACCARD_MIN",
-    "NATURAL_JACCARD_MAX", "NATURAL_PER_PRODUCT", "MIN_TWINS_PER_SPLIT", "NAME_WORDS",
-    "EVIDENCE_WORDS", "QUESTION_MAX_WORDS", "ANSWER_MAX_WORDS", "ATTRIBUTE_MAX_WORDS", "R10_NGRAM",
+    "SEED",
+    "MODEL_ID",
+    "SPEC_SEEDS_PER_PRODUCT",
+    "PARAPHRASES_PER_SEED",
+    "SPEC_LOOKALIKES_PER_PRODUCT",
+    "POLICY_PRODUCTS_PER_CELL",
+    "TWIN_PRODUCTS_PER_CELL",
+    "TWIN_WORDINGS_DEPT",
+    "D_PER_PRODUCT",
+    "D_PRODUCT_STRIDE",
+    "UNANSWERABLE_SEEDS",
+    "UNANSWERABLE_PARAPHRASES",
+    "RELABEL",
+    "R2_UNANSWERABLE_SAMPLE",
+    "NATURAL_JACCARD_MIN",
+    "NATURAL_JACCARD_MAX",
+    "NATURAL_PER_PRODUCT",
+    "MIN_TWINS_PER_SPLIT",
+    "NAME_WORDS",
+    "EVIDENCE_WORDS",
+    "QUESTION_MAX_WORDS",
+    "ANSWER_MAX_WORDS",
+    "ATTRIBUTE_MAX_WORDS",
+    "R10_NGRAM",
 )
 
 ROUNDS = ("label", "write", "check")
+
+# =================================================================================================
+# v2 (item 6.0b, design 3.6): R10 - R13 and the pinned split. They are not in CONSTANTS, because
+# v1's rules.md is held to that tuple by a test; rules-v2.md states every one of V2_CONSTANTS and a
+# test checks it. `SEED` stays v1's, so that every hash order on v1's products is the order it was.
+# =================================================================================================
+V1_DEPARTMENTS = frozenset({"electronics", "furniture", "laptops", "phones"})
+R10_RETARGET_SALT = "v2-R10:"  # R10 (v2): the product of a department-level wording
+V2_FAR_PARAPHRASES_PER_SEED = (
+    3  # R13: far paraphrases of a new product's seed (v1: one)
+)
+V2_D_PRODUCT_STRIDE = (
+    1  # R13: every eligible new product gets a D question (v1: every other)
+)
+V2_D_PER_PRODUCT = 2  # R13: D questions per such product, 1 or 2 (v1: one); the second uses the other kind
+R12_PARTNERS = 6  # R12: partners tried for one seed, in descending title cosine
+R12_PAIRS_PER_LEAF = 30  # R12: the quota, seeds per leaf that get swap tasks
+V2_READ_N = 60  # condition 6: the seeded read
+# 5.11 (design 4, "The read of 60"): the paraphrases the read found to keep the seed's word order, so
+# they are close ones (R4, R13). Layer keys, `para:<doc_id>:<line_no>:<kind>`; ids only, no text. The v2
+# build drops them after the split is assigned, so no other query changes split. Not in V2_CONSTANTS:
+# the committed rules-v2.md is not edited, and ADR-035 records the deviation from its section 13.
+V2_READ_DROPS = frozenset(
+    {
+        "para:product-cameras-b00netyw8u:9330:far",
+        "para:product-cameras-b01fqh5hzy:26548:far",
+        "para:product-tablets-b01gjsl88e:88846:far2",
+    }
+)
+READ_DROP_LABEL = "paraphrase: dropped by the read of 60 (5.11)"
+BCROSS_REACH_MIN = (
+    20  # condition 5: B-cross probes per split at cosine >= 0.85 with their partner
+)
+# Condition 5, as decided in build (design 4): v1's own share, 57 of its 171 policy A and C queries, is the
+# floor for the whole v2 workload. The 0.5 first written was not measured; no v1 or v2 rule reaches it.
+REAL_WORDING_V1 = (57, 171)
+FLOORS = {
+    "A": 400,
+    "B-within": 150,
+    "C": 100,
+    "D": 60,
+    "B-cross": 50,
+}  # condition 5, per split
+TOTAL_RANGE = (
+    2500,
+    3300,
+)  # condition 5, the whole file (2,700 at the design; 9 departments, not 10)
+DRY_MARGIN = 1.10  # 5.3: the dry count clears each floor by about this much
+V2_CONSTANTS = (
+    "R10_RETARGET_SALT",
+    "V2_FAR_PARAPHRASES_PER_SEED",
+    "V2_D_PRODUCT_STRIDE",
+    "V2_D_PER_PRODUCT",
+    "R12_PARTNERS",
+    "R12_PAIRS_PER_LEAF",
+    "V2_READ_N",
+    "BCROSS_REACH_MIN",
+    "REAL_WORDING_V1",
+    "TOTAL_RANGE",
+)
+
+
+@dataclass
+class V2Plan:
+    """What makes an `Inputs` a `v2` one: R10 - R13 apply to the departments `v1` did not have, and
+    the split of `v1`'s units is read from `split_map` (design 3.6, "The split"). The map is loaded
+    for `build` only, so the other commands need no `data/workload-v1.json`."""
+
+    split_map: dict[str, str] | None = None
+
 
 # R7: the pool's own policy tag misses these (ADR-011); a line any of them matches is assigned too.
 WIDE_POLICY = re.compile(
@@ -156,7 +250,7 @@ def jaccard(a: frozenset[str], b: frozenset[str]) -> float:
 
 
 def polarity(answer: str) -> str | None:
-    """"yes" or "no" when the answer's first word is one, else None (R5, R6)."""
+    """ "yes" or "no" when the answer's first word is one, else None (R5, R6)."""
     first = raw_tokens(answer)[:1]
     return first[0] if first and first[0] in ("yes", "no") else None
 
@@ -181,7 +275,9 @@ class Product:
     department: str
     leaf: str
     title: str
-    fields: tuple[tuple[str, str], ...]  # (field, whitespace-collapsed text): title, then specs
+    fields: tuple[
+        tuple[str, str], ...
+    ]  # (field, whitespace-collapsed text): title, then specs
     risky: bool  # check_policies.RISKY_TITLE on the title or any spec (review L7)
 
     @property
@@ -211,10 +307,14 @@ class Inputs:
     policies: dict[str, dict]  # by doc_id
     sections: dict[str, dict[str, str]]  # doc_id -> shape -> text
     cache: dict = field(default_factory=dict, repr=False)
+    v2: V2Plan | None = field(
+        default=None, repr=False
+    )  # item 6.0b: set when the dataset is v2
 
     def lines_of(self, doc_id: str) -> list[PoolLine]:
         return sorted(
-            (p for p in self.pool.values() if p.doc_id == doc_id), key=lambda p: p.line_no
+            (p for p in self.pool.values() if p.doc_id == doc_id),
+            key=lambda p: p.line_no,
         )
 
 
@@ -237,7 +337,9 @@ def make_product(record: dict, leaf: str) -> Product:
 
 
 def load_inputs(
-    items: Iterable[tuple[str, dict]], policy_dir: Path = POLICY_DIR
+    items: Iterable[tuple[str, dict]],
+    policy_dir: Path = POLICY_DIR,
+    v2: V2Plan | None = None,
 ) -> Inputs:
     """From `select_pqa.iter_selection`'s stream (spec W3: the only reader of 3.2's drafts) and the
     policy folder. A changed draft stops iter_selection before anything is yielded."""
@@ -261,7 +363,9 @@ def load_inputs(
         leaf_of[line.doc_id] = obj["leaf"]
     homeless = sorted(r["doc_id"] for r in records if r["doc_id"] not in leaf_of)
     if homeless:
-        raise WorkloadStop(f"{len(homeless)} product(s) with no pool line, so no leaf to unit them in")
+        raise WorkloadStop(
+            f"{len(homeless)} product(s) with no pool line, so no leaf to unit them in"
+        )
     products = {r["doc_id"]: make_product(r, leaf_of[r["doc_id"]]) for r in records}
     policies = {}
     for path in sorted(policy_dir.glob("*.json")):
@@ -272,6 +376,7 @@ def load_inputs(
         pool=pool,
         policies=policies,
         sections={d: policy_sections(doc) for d, doc in policies.items()},
+        v2=v2,
     )
 
 
@@ -376,9 +481,13 @@ def condition_problems(inputs: Inputs, text: str, doc_id: str) -> list[str]:
                 continue
             named.add((axis, value))
             if (axis, value) not in allowed:
-                problems.append(f"names {axis} = {value} ({', '.join(words)}), not this document's")
+                problems.append(
+                    f"names {axis} = {value} ({', '.join(words)}), not this document's"
+                )
     if cond and (cond["axis"], cond["value"]) not in named:
-        problems.append(f"does not name its condition, {cond['axis']} = {cond['value']}")
+        problems.append(
+            f"does not name its condition, {cond['axis']} = {cond['value']}"
+        )
     return problems
 
 
@@ -405,7 +514,9 @@ def r10_problem(inputs: Inputs, text: str, name: str = "") -> str | None:
         return None
     for doc_id, doc in sorted(inputs.policies.items()):
         p = [t for t in tokens(doc["title"] + "\n" + doc["text"]) if t not in remove]
-        shared = grams & {tuple(p[i : i + R10_NGRAM]) for i in range(len(p) - R10_NGRAM + 1)}
+        shared = grams & {
+            tuple(p[i : i + R10_NGRAM]) for i in range(len(p) - R10_NGRAM + 1)
+        }
         if shared:
             return f"shares {' '.join(min(shared))!r} with {doc_id}"
     return None
@@ -492,7 +603,11 @@ def relabel_targets(inputs: Inputs) -> list[PoolLine]:
 @of_inputs
 def policy_targets(inputs: Inputs) -> list[PoolLine]:
     return sorted(
-        (p for p in inputs.pool.values() if p.tag == "policy" or WIDE_POLICY.search(p.text)),
+        (
+            p
+            for p in inputs.pool.values()
+            if p.tag == "policy" or WIDE_POLICY.search(p.text)
+        ),
         key=lambda p: (p.doc_id, p.line_no),
     )
 
@@ -547,7 +662,9 @@ def seed_refs(inputs: Inputs, layer: dict[str, dict]) -> dict[str, list[str]]:
             for ref, r in labels.items()
             if r["doc_id"] == doc_id and r["answerable"] and ref not in natural
         ]
-        out[doc_id] = sorted(refs, key=lambda ref: h("seed", ref))[:SPEC_SEEDS_PER_PRODUCT]
+        out[doc_id] = sorted(refs, key=lambda ref: h("seed", ref))[
+            :SPEC_SEEDS_PER_PRODUCT
+        ]
     return out
 
 
@@ -562,7 +679,9 @@ def unanswerable_refs(inputs: Inputs, layer: dict[str, dict]) -> list[str]:
             by_dept[inputs.pool[ref].department].append(ref)
     out = []
     for dept in sorted(by_dept):
-        out += sorted(by_dept[dept], key=lambda ref: h("unanswerable", ref))[:UNANSWERABLE_SEEDS]
+        out += sorted(by_dept[dept], key=lambda ref: h("unanswerable", ref))[
+            :UNANSWERABLE_SEEDS
+        ]
     return out
 
 
@@ -571,14 +690,18 @@ def natural_pairs_kept(layer: dict[str, dict]) -> list[dict]:
     return [r for r in rows_of(layer, "natural") if r["mark"] in ("same", "different")]
 
 
-def eligible_products(inputs: Inputs, layer: dict[str, dict], department: str) -> list[str]:
+def eligible_products(
+    inputs: Inputs, layer: dict[str, dict], department: str
+) -> list[str]:
     """Products a policy or D query may name (spec W6): not risky, and a short name that names no
     condition. In no particular order; each use sorts them by its own hash."""
     names = short_names(layer)
     return sorted(
         d
         for d, p in inputs.products.items()
-        if p.department == department and not p.risky and name_is_neutral(names.get(d, ""))
+        if p.department == department
+        and not p.risky
+        and name_is_neutral(names.get(d, ""))
     )
 
 
@@ -588,15 +711,183 @@ def d_assignments(inputs: Inputs, layer: dict[str, dict]) -> dict[str, str]:
     (the default condition on a split family)."""
     out = {}
     for dept in departments(inputs):
-        ordered = sorted(eligible_products(inputs, layer, dept), key=lambda d: h("d", d))
-        for k, doc_id in enumerate(ordered[::D_PRODUCT_STRIDE]):
+        ordered = sorted(
+            eligible_products(inputs, layer, dept), key=lambda d: h("d", d)
+        )
+        stride = V2_D_PRODUCT_STRIDE if v2_new(inputs, dept) else D_PRODUCT_STRIDE
+        for k, doc_id in enumerate(ordered[::stride]):
             kind = "warranty" if k % 2 == 0 else "return"
+            out[doc_id] = department_doc(inputs, dept, kind)
+    return out
+
+
+def d2_assignments(inputs: Inputs, layer: dict[str, dict]) -> dict[str, str]:
+    """R13: a new product's second D question, on the department's other policy kind (return when its
+    first used the warranty document, warranty when it used the return one). Empty on v1."""
+    out: dict[str, str] = {}
+    if inputs.v2 is None or V2_D_PER_PRODUCT < 2:
+        return out
+    for doc_id, first in d_assignments(inputs, layer).items():
+        dept = inputs.products[doc_id].department
+        if v2_new(inputs, dept):
+            kind = (
+                "return"
+                if inputs.policies[first]["policy_kind"] == "warranty"
+                else "warranty"
+            )
             out[doc_id] = department_doc(inputs, dept, kind)
     return out
 
 
 def departments(inputs: Inputs) -> list[str]:
     return sorted({p.department for p in inputs.products.values()})
+
+
+# --- v2: R10 - R13 (design 3.6) ----------------------------------------------------------------
+def v2_new(inputs: Inputs, department: str) -> bool:
+    """A department `v2` adds: R10 - R13 apply to it. False on v1 (no plan) and on v1's four, whose
+    tasks stay exactly what v1's rows answer (design failure mode 4)."""
+    return inputs.v2 is not None and department not in V1_DEPARTMENTS
+
+
+def para_kinds(inputs: Inputs, doc_id: str) -> tuple[str, ...]:
+    """R4's paraphrases of one answerable seed: close and far; a new product also gets R13's extra
+    far ones (`far2`, `far3`, ...)."""
+    base = ("close", "far")[:PARAPHRASES_PER_SEED]
+    if v2_new(inputs, inputs.products[doc_id].department):
+        return base + tuple(
+            f"far{n}" for n in range(2, V2_FAR_PARAPHRASES_PER_SEED + 1)
+        )
+    return base
+
+
+def title_cosine(inputs: Inputs, a: str, b: str) -> float:
+    """R12: the cosine of two products' titles as token-count vectors (`tokens`, Lucene's stop words
+    out). It uses no embedder, because the swap tasks must exist before any vector does."""
+    ca, cb = (
+        Counter(tokens(inputs.products[a].title)),
+        Counter(tokens(inputs.products[b].title)),
+    )
+    na, nb = (
+        math.sqrt(sum(n * n for n in ca.values())),
+        math.sqrt(sum(n * n for n in cb.values())),
+    )
+    return sum(n * cb[t] for t, n in ca.items()) / (na * nb) if na and nb else 0.0
+
+
+def r12_candidates(inputs: Inputs, a: str) -> list[str]:
+    """R12: the same-leaf products a seed of `a` may be swapped to, best first: R12_PARTNERS of them,
+    by descending title cosine (ties by hash)."""
+    leaf = inputs.products[a].leaf
+    others = [d for d, p in inputs.products.items() if p.leaf == leaf and d != a]
+    ranked = sorted(
+        others,
+        key=lambda b: (-round(title_cosine(inputs, a, b), 9), h("r12-partner", a, b)),
+    )
+    return ranked[:R12_PARTNERS]
+
+
+def r12_partner(candidates: Iterable[str], differs: dict[str, bool]) -> str | None:
+    """R12: the partner is the candidate with the highest title cosine (the candidates come in that
+    order) whose record answers the question with a different value; None when none does."""
+    return next((b for b in candidates if differs.get(b)), None)
+
+
+def r12_pairs(inputs: Inputs, layer: dict[str, dict]) -> list[tuple[str, str]]:
+    """R12's quota: per leaf of a new department, the first R12_PAIRS_PER_LEAF (product, seed ref)
+    pairs in `h("r12", ...)` order. They come from the pass-1 labels alone, so they do not move when
+    a seed is rewritten or dropped."""
+    by_leaf: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for a, refs in sorted(seed_refs(inputs, layer).items()):
+        p = inputs.products[a]
+        if v2_new(inputs, p.department):
+            by_leaf[p.leaf] += [(a, ref) for ref in refs]
+    out: list[tuple[str, str]] = []
+    for leaf in sorted(by_leaf):
+        out += sorted(by_leaf[leaf], key=lambda t: h("r12", *t))[:R12_PAIRS_PER_LEAF]
+    return out
+
+
+def r12_tasks(inputs: Inputs, layer: dict[str, dict]) -> list[Task]:
+    """The swap tasks of R12: one per usable candidate partner of each pair whose seed is written. The
+    build keeps at most one, the first whose record answers with a different value."""
+    names = short_names(layer)
+    tasks = []
+    for a, ref in r12_pairs(inputs, layer):
+        seed_row = layer.get(f"seed:{ref}")
+        if seed_row is None:
+            continue
+        for b in r12_candidates(inputs, a):
+            q = swap_question(seed_row["question"], names[a], names[b])
+            if q is None or swap_leftover(inputs, q, a, b):
+                continue  # not a usable swap
+            tasks.append(
+                Task(
+                    f"swap:{ref}:{b}",
+                    "swap",
+                    "check",
+                    b,
+                    {"ref": ref, "from": a, "question": q},
+                )
+            )
+    return tasks
+
+
+def retarget_product(
+    inputs: Inputs, layer: dict[str, dict], qa_id: str, department: str
+) -> str:
+    """R10 (v2): the product a department-level wording takes, one of the department's eligible
+    products, picked by `sha256("v2-R10:" + qa_id)` read as a number."""
+    pool = eligible_products(inputs, layer, department)
+    if not pool:
+        raise WorkloadStop(
+            f"R10: no eligible {department} product to re-target {qa_id}"
+        )
+    n = int(hashlib.sha256((R10_RETARGET_SALT + qa_id).encode()).hexdigest(), 16)
+    return pool[n % len(pool)]
+
+
+def retarget_pick_id(cell: Cell, i: int) -> str:
+    """The id R10 (v2) hashes for wording i of a department-level cell. A query that has a pair takes
+    the smaller `qa_id` of the pair, so both sides pick one product and stay "same product, only the
+    condition differs"; an unpaired query takes its own."""
+    own = f"q-{cell.cell_id}-w{i + 1}"
+    return min(own, f"q-{cell.pair_cell}-w{i + 1}") if cell.pair_cell else own
+
+
+def retarget_tasks(inputs: Inputs, layer: dict[str, dict]) -> list[Task]:
+    """R10 (v2): each department-level wording of a written cell is rewritten (R3) to name its product.
+    The query keeps its cluster and split; only its question and `product_id` change."""
+    tasks = []
+    for cell in plan_cells(inputs, layer):
+        row = layer.get(f"cell:{cell.cell_id}")
+        if cell.variant != "dept" or row is None:
+            continue
+        department = inputs.policies[cell.doc_id]["category"]
+        for i, wording in enumerate(row["wordings"]):
+            qa_id = f"q-{cell.cell_id}-w{i + 1}"
+            pick = retarget_pick_id(cell, i)
+            product = retarget_product(inputs, layer, pick, department)
+            tasks.append(
+                Task(
+                    f"retarget:{qa_id}",
+                    "retarget",
+                    "write",
+                    product,
+                    {"qa_id": qa_id, "cell": cell, "wording": wording, "pick": pick},
+                )
+            )
+    return tasks
+
+
+def condition_clash(inputs: Inputs, text: str, doc_id: str) -> bool:
+    """R11: a real question names a condition value that is not this document's (on an unsplit
+    family, any condition word), so it does not fit the cell. Not naming the cell's own condition is
+    no clash: re-targeting adds the word."""
+    return any(
+        not p.startswith("does not name its condition")
+        for p in condition_problems(inputs, text, doc_id)
+    )
 
 
 # --- policy cells --------------------------------------------------------------------------------
@@ -663,7 +954,9 @@ def plan_cells(inputs: Inputs, layer: dict[str, dict]) -> list[Cell]:
     cells: dict[str, Cell] = {}
     twin_side = {side: (g, sides) for g, sides in TWIN_GROUPS.items() for side in sides}
     order = {
-        dept: sorted(eligible_products(inputs, layer, dept), key=lambda d: h("policy", d))
+        dept: sorted(
+            eligible_products(inputs, layer, dept), key=lambda d: h("policy", d)
+        )
         for dept in departments(inputs)
     }
 
@@ -676,7 +969,9 @@ def plan_cells(inputs: Inputs, layer: dict[str, dict]) -> list[Cell]:
             doc_id=doc_id,
             shape=shape,
             variant=variant,
-            products=() if dept_level else tuple(order[doc["category"]][:TWIN_PRODUCTS_PER_CELL]),
+            products=()
+            if dept_level
+            else tuple(order[doc["category"]][:TWIN_PRODUCTS_PER_CELL]),
             wordings=TWIN_WORDINGS_DEPT if dept_level else 1,
             twin_group=group,
             probe_kind="condition-department" if dept_level else "policy-condition",
@@ -699,22 +994,39 @@ def plan_cells(inputs: Inputs, layer: dict[str, dict]) -> list[Cell]:
             elif doc["policy_kind"] == "warranty" and shape == "term":
                 deferred.append((cid, doc_id, shape, "kind"))
             else:
-                cells[cid] = Cell(cid, doc_id, shape, "", first_three(cid, doc["category"]), 1)
+                cells[cid] = Cell(
+                    cid, doc_id, shape, "", first_three(cid, doc["category"]), 1
+                )
     # kind before region: the domestic phones `term` cell is kind-paired, and the international
     # `term` cell then takes its products.
-    for cid, doc_id, shape, how in sorted(deferred, key=lambda t: (t[3] != "kind", t[0])):
+    for cid, doc_id, shape, how in sorted(
+        deferred, key=lambda t: (t[3] != "kind", t[0])
+    ):
         doc = inputs.policies[doc_id]
         if how == "region":
             pair = cell_id(sibling(inputs, doc_id) or "", shape)
-            cells[cid] = Cell(cid, doc_id, shape, "", cells[pair].products, 1, None,
-                              "policy-region", pair)
+            cells[cid] = Cell(
+                cid,
+                doc_id,
+                shape,
+                "",
+                cells[pair].products,
+                1,
+                None,
+                "policy-region",
+                pair,
+            )
             continue
         ret = cell_id(department_doc(inputs, doc["category"], "return"), "term")
         if ret in cells and cells[ret].products:
             prods = cells[ret].products[:POLICY_PRODUCTS_PER_CELL]
-            cells[cid] = Cell(cid, doc_id, shape, "", prods, 1, None, "policy-kind", ret)
+            cells[cid] = Cell(
+                cid, doc_id, shape, "", prods, 1, None, "policy-kind", ret
+            )
         else:
-            cells[cid] = Cell(cid, doc_id, shape, "", first_three(cid, doc["category"]), 1)
+            cells[cid] = Cell(
+                cid, doc_id, shape, "", first_three(cid, doc["category"]), 1
+            )
     return [cells[c] for c in sorted(cells)]
 
 
@@ -729,7 +1041,10 @@ def make_units(inputs: Inputs) -> list[tuple[str, ...]]:
     units = []
     for leaf in sorted(by_leaf):
         ordered = sorted(by_leaf[leaf], key=lambda d: h("unit", d))
-        pairs = [tuple(ordered[i : i + 2]) for i in range(0, len(ordered) - len(ordered) % 2, 2)]
+        pairs = [
+            tuple(ordered[i : i + 2])
+            for i in range(0, len(ordered) - len(ordered) % 2, 2)
+        ]
         if len(ordered) % 2 and pairs:
             pairs[-1] = (*pairs[-1], ordered[-1])
         elif len(ordered) % 2:
@@ -774,13 +1089,22 @@ def label_tasks(inputs: Inputs, layer: dict[str, dict]) -> list[Task]:
     labelled = first_labels(layer)
     for p in relabel_targets(inputs):
         if p.ref in labelled:  # opens only once the first label exists: a later batch
-            tasks.append(Task(f"relabel:{p.ref}", "relabel", "label", p.doc_id, {"ref": p.ref}))
+            tasks.append(
+                Task(f"relabel:{p.ref}", "relabel", "label", p.doc_id, {"ref": p.ref})
+            )
     for p in policy_targets(inputs):
-        tasks.append(Task(f"policy:{p.ref}", "policy", "label", p.doc_id, {"ref": p.ref}))
+        tasks.append(
+            Task(f"policy:{p.ref}", "policy", "label", p.doc_id, {"ref": p.ref})
+        )
     for a, b, jac in natural_candidates(inputs):
         tasks.append(
-            Task(f"natural:{a.ref}:{b.line_no}", "natural", "label", a.doc_id,
-                 {"a": a.ref, "b": b.ref, "jaccard": round(jac, 3)})
+            Task(
+                f"natural:{a.ref}:{b.line_no}",
+                "natural",
+                "label",
+                a.doc_id,
+                {"a": a.ref, "b": b.ref, "jaccard": round(jac, 3)},
+            )
         )
     return tasks
 
@@ -800,28 +1124,75 @@ def write_tasks(inputs: Inputs, layer: dict[str, dict]) -> list[Task]:
         for i, ref in enumerate(refs):
             ctx = {"ref": ref, "role": "seed", "label": labels[ref]}
             tasks.append(Task(f"seed:{ref}", "seed", "write", doc_id, ctx))
-            for kind in ("close", "far")[:PARAPHRASES_PER_SEED]:
-                tasks.append(Task(f"para:{ref}:{kind}", "para", "write", doc_id,
-                                  {"ref": ref, "kind": kind, "label": labels[ref]}))
+            for kind in para_kinds(inputs, doc_id):
+                tasks.append(
+                    Task(
+                        f"para:{ref}:{kind}",
+                        "para",
+                        "write",
+                        doc_id,
+                        {"ref": ref, "kind": kind, "label": labels[ref]},
+                    )
+                )
             if i < SPEC_LOOKALIKES_PER_PRODUCT:
-                tasks.append(Task(f"lookalike:{ref}", "lookalike", "write", doc_id,
-                                  {"ref": ref, "label": labels[ref]}))
+                tasks.append(
+                    Task(
+                        f"lookalike:{ref}",
+                        "lookalike",
+                        "write",
+                        doc_id,
+                        {"ref": ref, "label": labels[ref]},
+                    )
+                )
     for r in natural_pairs_kept(layer):
         for side in ("a", "b"):
             ref = r[side]
-            tasks.append(Task(f"seed:{ref}", "seed", "write", r["doc_id"],
-                              {"ref": ref, "role": "natural", "natural": r["key"]}))
+            tasks.append(
+                Task(
+                    f"seed:{ref}",
+                    "seed",
+                    "write",
+                    r["doc_id"],
+                    {"ref": ref, "role": "natural", "natural": r["key"]},
+                )
+            )
     for ref in unanswerable_refs(inputs, layer):
         doc_id = inputs.pool[ref].doc_id
-        tasks.append(Task(f"seed:{ref}", "seed", "write", doc_id, {"ref": ref, "role": "unanswerable"}))
+        tasks.append(
+            Task(
+                f"seed:{ref}",
+                "seed",
+                "write",
+                doc_id,
+                {"ref": ref, "role": "unanswerable"},
+            )
+        )
         for kind in ("close",)[:UNANSWERABLE_PARAPHRASES]:
-            tasks.append(Task(f"para:{ref}:{kind}", "para", "write", doc_id,
-                              {"ref": ref, "kind": kind, "label": labels[ref]}))
+            tasks.append(
+                Task(
+                    f"para:{ref}:{kind}",
+                    "para",
+                    "write",
+                    doc_id,
+                    {"ref": ref, "kind": kind, "label": labels[ref]},
+                )
+            )
     for doc_id, policy in sorted(d_assignments(inputs, layer).items()):
         tasks.append(Task(f"d:{doc_id}", "d", "write", doc_id, {"policy": policy}))
+    for doc_id, policy in sorted(d2_assignments(inputs, layer).items()):
+        tasks.append(Task(f"d2:{doc_id}", "d", "write", doc_id, {"policy": policy}))
     for cell in plan_cells(inputs, layer):
-        tasks.append(Task(f"cell:{cell.cell_id}", "cell", "write",
-                          inputs.policies[cell.doc_id]["category"], {"cell": cell}))
+        tasks.append(
+            Task(
+                f"cell:{cell.cell_id}",
+                "cell",
+                "write",
+                inputs.policies[cell.doc_id]["category"],
+                {"cell": cell},
+            )
+        )
+    if inputs.v2 is not None:
+        tasks += retarget_tasks(inputs, layer)
     return tasks
 
 
@@ -838,10 +1209,14 @@ def check_tasks(inputs: Inputs, layer: dict[str, dict]) -> list[Task]:
     tasks = []
     for key, row in sorted(layer.items()):
         if row["type"] in BLIND_TYPES:
-            tasks.append(Task(blind_key(key), "blind", "check", row["doc_id"], {"target": key}))
+            tasks.append(
+                Task(blind_key(key), "blind", "check", row["doc_id"], {"target": key})
+            )
     names = short_names(layer)
     seeds = seed_refs(inputs, layer)
     for a, b in swap_directions(make_units(inputs)):
+        if v2_new(inputs, inputs.products[a].department):
+            continue  # R12 picks a new department's partners, below
         if not seeds.get(a):
             continue
         ref = seeds[a][0]
@@ -851,8 +1226,17 @@ def check_tasks(inputs: Inputs, layer: dict[str, dict]) -> list[Task]:
         q = swap_question(seed_row["question"], names[a], names[b])
         if q is None or swap_leftover(inputs, q, a, b):
             continue  # dropped and counted by the build (R6)
-        tasks.append(Task(f"swap:{ref}:{b}", "swap", "check", b,
-                          {"ref": ref, "from": a, "question": q}))
+        tasks.append(
+            Task(
+                f"swap:{ref}:{b}",
+                "swap",
+                "check",
+                b,
+                {"ref": ref, "from": a, "question": q},
+            )
+        )
+    if inputs.v2 is not None:
+        tasks += r12_tasks(inputs, layer)
     return tasks
 
 
@@ -901,7 +1285,9 @@ def check_answer(row: dict, product: Product, prefix: str = "") -> list[str]:
     if not isinstance(evidence, str) or not lo <= n_words(evidence) <= hi:
         problems.append(f"{prefix}evidence: {lo}-{hi} words")
     elif locate(product, evidence) is None:
-        problems.append(f"{prefix}evidence: not a verbatim part of one field of the record")
+        problems.append(
+            f"{prefix}evidence: not a verbatim part of one field of the record"
+        )
     return problems
 
 
@@ -946,7 +1332,13 @@ class Context:
 
     def names(self) -> dict[str, str]:
         out = short_names(self.layer)
-        out.update({r["doc_id"]: r["name"] for r in self.accepted.values() if r["type"] == "name"})
+        out.update(
+            {
+                r["doc_id"]: r["name"]
+                for r in self.accepted.values()
+                if r["type"] == "name"
+            }
+        )
         return out
 
 
@@ -974,13 +1366,19 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
         name = row.get("name", "")
         lo, hi = NAME_WORDS
         problems = []
-        if not isinstance(name, str) or not name.isascii() or not lo <= n_words(name) <= hi:
+        if (
+            not isinstance(name, str)
+            or not name.isascii()
+            or not lo <= n_words(name) <= hi
+        ):
             return [f"name: {lo}-{hi} ASCII words"]
         extra = set(raw_tokens(name)) - set(raw_tokens(product.title))
         if extra:
             problems.append(f"name: words not in the title: {', '.join(sorted(extra))}")
         taken = {
-            corpus_gate.normalize_t1(n): d for d, n in names.items() if d != product.doc_id
+            corpus_gate.normalize_t1(n): d
+            for d, n in names.items()
+            if d != product.doc_id
         }
         if corpus_gate.normalize_t1(name) in taken:
             problems.append("name: already the short name of another product")
@@ -991,7 +1389,11 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
 
     if t == "policy":
         line = inputs.pool[task.context["ref"]]
-        assign, shape, variant = row.get("assign"), row.get("shape"), row.get("variant", "")
+        assign, shape, variant = (
+            row.get("assign"),
+            row.get("shape"),
+            row.get("variant", ""),
+        )
         special = ("ambiguous", "not_covered", "not_policy")
         if assign in ("not_covered", "not_policy"):
             return [] if shape is None else ["shape: null unless assigned or ambiguous"]
@@ -1011,7 +1413,9 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
             return [f"assign: a policy doc_id or one of {', '.join(special)}"]
         if variant not in ("", "fee"):
             return ["variant: '' or 'fee'"]
-        if variant == "fee" and not (doc_kind_dept == ("return", "phones") and shape == "term"):
+        if variant == "fee" and not (
+            doc_kind_dept == ("return", "phones") and shape == "term"
+        ):
             return ["variant: 'fee' only for a phones return `term` question"]
         return []
 
@@ -1040,7 +1444,9 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
     if t == "para":
         seed = ctx.row(f"seed:{task.context['ref']}")
         if seed is None:
-            return ["write and import the seed's rewrite first (this file or an earlier one)"]
+            return [
+                "write and import the seed's rewrite first (this file or an earlier one)"
+            ]
         q = row.get("question")
         problems = check_question(q, names[task.group])
         if problems:
@@ -1050,7 +1456,9 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
             problems.append("question: digits differ from the seed's (R4)")
         added = (token_set(q) & product.record_tokens) - token_set(seed["question"])
         if added:
-            problems.append(f"question: record words the seed lacks: {', '.join(sorted(added))} (R4)")
+            problems.append(
+                f"question: record words the seed lacks: {', '.join(sorted(added))} (R4)"
+            )
         return problems + check_new_form(ctx, q)
 
     if t == "lookalike":
@@ -1058,13 +1466,18 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
         q = row.get("question")
         problems = check_question(q, names[task.group])
         attribute = row.get("attribute", "")
-        if not isinstance(attribute, str) or not 1 <= n_words(attribute) <= ATTRIBUTE_MAX_WORDS:
+        if (
+            not isinstance(attribute, str)
+            or not 1 <= n_words(attribute) <= ATTRIBUTE_MAX_WORDS
+        ):
             problems.append(f"attribute: 1-{ATTRIBUTE_MAX_WORDS} words")
         problems += check_answer(row, product)
         if problems:
             return problems
         if overlaps(product, row["evidence"], label["evidence"]):
-            problems.append("evidence: overlaps the seed's evidence; a lookalike needs its own (R5)")
+            problems.append(
+                "evidence: overlaps the seed's evidence; a lookalike needs its own (R5)"
+            )
         pa, pb = polarity(row["answer"]), polarity(label["answer"])
         if pa and pb and pa == pb:
             problems.append("answer: the same yes / no as the seed's (R5)")
@@ -1077,7 +1490,9 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
         if problems:
             return problems
         if not any(term in row["answer"] for term in doc["terms"]):
-            problems.append(f"answer: holds none of the document's terms {doc['terms']} (R8)")
+            problems.append(
+                f"answer: holds none of the document's terms {doc['terms']} (R8)"
+            )
         problems += condition_problems(inputs, q, doc["doc_id"])
         r10 = r10_problem(inputs, q, names[task.group])
         if r10:
@@ -1111,11 +1526,30 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
         if origin == "claude":
             if source is not None:
                 problems.append("source: null when origin is claude")
+            elif inputs.v2 is not None and cell_sources(inputs, ctx.layer, cell):
+                problems.append(
+                    "origin: a real pool question fits this cell, so R11 says to use one "
+                    "(origin pqa-template)"
+                )
         elif origin == "pqa-template":
             problems += check_cell_source(ctx, cell, source)
         else:
             problems.append("origin: pqa-template or claude")
         return problems
+
+    if t == "retarget":
+        cell: Cell = task.context["cell"]
+        q, name = row.get("question"), names[task.group]
+        problems = check_question(q, name)
+        if problems:
+            return problems
+        if digits_besides(q, name) != digits_besides(task.context["wording"], name):
+            problems.append("question: digits differ from the wording's (R3)")
+        problems += condition_problems(inputs, q, cell.doc_id)
+        r10 = r10_problem(inputs, q, name)
+        if r10:
+            problems.append(f"question: {r10} (v1's R10, no shared policy wording)")
+        return problems + check_new_form(ctx, q)
 
     if t == "blind":
         target = ctx.row(task.context["target"])
@@ -1123,7 +1557,11 @@ def check_row(row: dict, task: Task, ctx: Context) -> list[str]:
 
     if t == "swap":
         problems = check_label(row, product)
-        if not problems and row["answerable"] and not isinstance(row.get("same_answer"), bool):
+        if (
+            not problems
+            and row["answerable"]
+            and not isinstance(row.get("same_answer"), bool)
+        ):
             problems.append("same_answer: true or false, for an answerable swap")
         return problems
 
@@ -1144,8 +1582,18 @@ def check_cell_source(ctx: Context, cell: Cell, source: object) -> list[str]:
     else:
         kind = row.get("kind")
     line = ctx.inputs.pool[source]
-    if (kind, line.department, row.get("shape")) != (doc["policy_kind"], doc["category"], cell.shape):
+    if (kind, line.department, row.get("shape")) != (
+        doc["policy_kind"],
+        doc["category"],
+        cell.shape,
+    ):
         return [f"source: {source} was assigned to another kind, department or shape"]
+    if ctx.inputs.v2 is not None and condition_clash(
+        ctx.inputs, line.text, cell.doc_id
+    ):
+        return [
+            f"source: {source} names a condition value that is not this cell's (R11)"
+        ]
     return []
 
 
@@ -1182,13 +1630,31 @@ def derived(task: Task, inputs: Inputs) -> dict:
     if t == "blind":
         return {"target": c["target"], "doc_id": task.group}
     if t == "swap":
-        return {"doc_id": task.group, "ref": c["ref"], "from": c["from"], "question": c["question"]}
+        return {
+            "doc_id": task.group,
+            "ref": c["ref"],
+            "from": c["from"],
+            "question": c["question"],
+        }
+    if t == "retarget":
+        return {"doc_id": task.group, "qa_id": c["qa_id"], "cell_id": c["cell"].cell_id}
     raise ValueError(t)
 
 
 TYPE_ORDER = (
-    "name", "label", "relabel", "policy", "natural", "seed", "para", "lookalike", "d", "cell",
-    "blind", "swap",
+    "name",
+    "label",
+    "relabel",
+    "policy",
+    "natural",
+    "seed",
+    "para",
+    "lookalike",
+    "d",
+    "cell",
+    "retarget",
+    "blind",
+    "swap",
 )
 
 
@@ -1245,21 +1711,29 @@ def import_rows(
             continue
         seen.add(key)
         if key in layer:
-            if _comparable(layer[key]) == _comparable(row) and set(row) <= claude_fields(row.get("type", "")):
+            if _comparable(layer[key]) == _comparable(row) and set(
+                row
+            ) <= claude_fields(row.get("type", "")):
                 report.skipped += 1
             else:
-                report.rejects.append((n, key, ["already in the model layer with other content"]))
+                report.rejects.append(
+                    (n, key, ["already in the model layer with other content"])
+                )
             continue
         task = tasks.get(key)
         if task is None:
-            report.rejects.append((n, key, ["not an open task (unknown, or its round is not open)"]))
+            report.rejects.append(
+                (n, key, ["not an open task (unknown, or its round is not open)"])
+            )
             continue
         if row.get("type") != task.type:
             report.rejects.append((n, key, [f"type: {task.type}"]))
             continue
         unknown = set(row) - claude_fields(task.type)
         if unknown:
-            report.rejects.append((n, key, [f"fields not in a {task.type} row: {sorted(unknown)}"]))
+            report.rejects.append(
+                (n, key, [f"fields not in a {task.type} row: {sorted(unknown)}"])
+            )
             continue
         parsed.append((n, row))
 
@@ -1271,8 +1745,13 @@ def import_rows(
         if problems:
             report.rejects.append((n, row["key"], problems))
             continue
-        stored = {**row, **derived(task, inputs), **stamp, "_round": task.round,
-                  "_at": now().isoformat(timespec="seconds")}
+        stored = {
+            **row,
+            **derived(task, inputs),
+            **stamp,
+            "_round": task.round,
+            "_at": now().isoformat(timespec="seconds"),
+        }
         ctx.accepted[row["key"]] = stored
         if row["type"] in ("seed", "para", "lookalike", "d"):
             ctx.forms.add(corpus_gate.normalize_t1(row["question"]))
@@ -1288,10 +1767,13 @@ def import_rows(
     return report
 
 
-def batch_line(report: ImportReport, file_name: str, rules_sha256: str, model_id: str,
-               at: datetime) -> str:
+def batch_line(
+    report: ImportReport, file_name: str, rules_sha256: str, model_id: str, at: datetime
+) -> str:
     """One row of evidence/batches.md: counts and hashes only, no question and no asin."""
-    accepted = ", ".join(f"{t} {n}" for t, n in sorted(report.accepted.items())) or "none"
+    accepted = (
+        ", ".join(f"{t} {n}" for t, n in sorted(report.accepted.items())) or "none"
+    )
     return (
         f"| {at.isoformat(timespec='seconds')} | `{file_name}` | `{report.sha256[:16]}` | "
         f"{model_id} | `{rules_sha256[:16]}` | {accepted} | {report.skipped} | "
@@ -1305,7 +1787,9 @@ def batch_line(report: ImportReport, file_name: str, rules_sha256: str, model_id
 def refuse_inside_repo(out_dir: Path) -> None:
     """Spec T15: a sheet holds PQA text and asins, so it may never land where git can see it."""
     if out_dir.resolve().is_relative_to(REPO_ROOT.resolve()):
-        raise WorkloadStop(f"{out_dir} is inside the repository; sheets go to a scratch directory")
+        raise WorkloadStop(
+            f"{out_dir} is inside the repository; sheets go to a scratch directory"
+        )
 
 
 def skeleton(task: Task) -> dict:
@@ -1318,9 +1802,15 @@ def skeleton(task: Task) -> dict:
     if t == "policy":
         return {**base, "assign": "", "shape": None, "variant": "", "kind": None}
     if t == "natural":
-        return {**base, "mark": "", "a_answer": "", "a_evidence": "", "b_answer": "",
-                "b_evidence": ""}
-    if t in ("seed", "para"):
+        return {
+            **base,
+            "mark": "",
+            "a_answer": "",
+            "a_evidence": "",
+            "b_answer": "",
+            "b_evidence": "",
+        }
+    if t in ("seed", "para", "retarget"):
         return {**base, "question": ""}
     if t == "lookalike":
         return {**base, "question": "", "attribute": "", "answer": "", "evidence": ""}
@@ -1330,7 +1820,13 @@ def skeleton(task: Task) -> dict:
         n = task.context["cell"].wordings
         return {**base, "wordings": [""] * n, "origin": "", "source": None}
     if t == "swap":
-        return {**base, "answerable": None, "answer": "", "evidence": "", "same_answer": None}
+        return {
+            **base,
+            "answerable": None,
+            "answer": "",
+            "evidence": "",
+            "same_answer": None,
+        }
     raise ValueError(t)
 
 
@@ -1345,12 +1841,18 @@ def render_task(task: Task, inputs: Inputs, layer: dict[str, dict]) -> list[str]
     elif task.type == "seed":
         out.append(f"Original question: {pool[c['ref']].text}")
         if c.get("role") == "seed":
-            out.append(f"Your pass-1 answer: {c['label']['answer']} | evidence: {c['label']['evidence']}")
+            out.append(
+                f"Your pass-1 answer: {c['label']['answer']} | evidence: {c['label']['evidence']}"
+            )
         out.append(f"Role: {c['role']}")
     elif task.type == "para":
-        out.append(f"Paraphrase ({c['kind']}) of the rewrite you write as `seed:{c['ref']}`")
+        out.append(
+            f"Paraphrase ({c['kind']}) of the rewrite you write as `seed:{c['ref']}`"
+        )
         if c["label"]["answerable"]:
-            out.append(f"Pass-1 answer: {c['label']['answer']} | evidence: {c['label']['evidence']}")
+            out.append(
+                f"Pass-1 answer: {c['label']['answer']} | evidence: {c['label']['evidence']}"
+            )
     elif task.type == "lookalike":
         out += [
             f"Seed: the rewrite you write as `seed:{c['ref']}`",
@@ -1361,7 +1863,9 @@ def render_task(task: Task, inputs: Inputs, layer: dict[str, dict]) -> list[str]
         cond = doc.get("condition")
         out += [
             f"Policy document: {doc['doc_id']} (terms: {', '.join(doc['terms'])})",
-            f"Name its condition: {cond['axis']} = {cond['value']}" if cond else "No condition.",
+            f"Name its condition: {cond['axis']} = {cond['value']}"
+            if cond
+            else "No condition.",
         ]
     elif task.type == "blind":
         out.append(f"Query: {layer[c['target']]['question']}")
@@ -1371,6 +1875,16 @@ def render_task(task: Task, inputs: Inputs, layer: dict[str, dict]) -> list[str]
             f"Query: {c['question']}",
             f"The other product's answer to its own version: {seed_label['answer']}",
         ]
+    elif task.type == "retarget":
+        doc = inputs.policies[c["cell"].doc_id]
+        cond = doc.get("condition")
+        out += [
+            f"Document: {doc['doc_id']} (R10, v2: a department-level wording that now names a product)",
+            f"Wording to rewrite (R3), naming the product: {c['wording']}",
+            f"Name its condition: {cond['axis']} = {cond['value']}"
+            if cond
+            else "No condition.",
+        ]
     elif task.type == "cell":
         cell: Cell = c["cell"]
         doc = inputs.policies[cell.doc_id]
@@ -1379,13 +1893,24 @@ def render_task(task: Task, inputs: Inputs, layer: dict[str, dict]) -> list[str]
             f"Document: {doc['doc_id']} · shape `{cell.shape}`"
             + (f" · variant `{cell.variant}`" if cell.variant else ""),
             f"Terms: {', '.join(doc['terms'])}",
-            f"Name its condition: {cond['axis']} = {cond['value']}" if cond else "No condition.",
+            f"Name its condition: {cond['axis']} = {cond['value']}"
+            if cond
+            else "No condition.",
             f"Wordings: {cell.wordings}"
-            + (" (no product named)" if cell.variant == "dept" else " (each with {name} once)"),
+            + (
+                " (no product named)"
+                if cell.variant == "dept"
+                else " (each with {name} once)"
+            ),
         ]
         if cell.twin_group:
             out.append(f"Minimal pair with `cell:{cell.pair_cell}` ({cell.twin_group})")
-        out += ["", "Section text:", "", "> " + inputs.sections[cell.doc_id][cell.shape].replace("\n\n", "\n>\n> ")]
+        out += [
+            "",
+            "Section text:",
+            "",
+            "> " + inputs.sections[cell.doc_id][cell.shape].replace("\n\n", "\n>\n> "),
+        ]
         sources = cell_sources(inputs, layer, cell)
         if sources:
             out += ["", "Real pool questions for this kind, department and shape:"]
@@ -1406,7 +1931,13 @@ def cell_sources(inputs: Inputs, layer: dict[str, dict], cell: Cell) -> list[str
         else:
             continue
         line = inputs.pool[ref]
-        if (kind, line.department, r.get("shape")) == (doc["policy_kind"], doc["category"], cell.shape):
+        if inputs.v2 is not None and condition_clash(inputs, line.text, cell.doc_id):
+            continue  # R11: a real question that names another condition does not fit
+        if (kind, line.department, r.get("shape")) == (
+            doc["policy_kind"],
+            doc["category"],
+            cell.shape,
+        ):
             out.append(ref)
     return out
 
@@ -1414,7 +1945,11 @@ def cell_sources(inputs: Inputs, layer: dict[str, dict], cell: Cell) -> list[str
 def render_product(inputs: Inputs, layer: dict[str, dict], doc_id: str) -> list[str]:
     p = inputs.products[doc_id]
     name = short_names(layer).get(doc_id)
-    out = [f"## `{doc_id}` · {p.department} · {p.leaf}" + (f" · short name **{name}**" if name else ""), ""]
+    out = [
+        f"## `{doc_id}` · {p.department} · {p.leaf}"
+        + (f" · short name **{name}**" if name else ""),
+        "",
+    ]
     out += ["Record (quote evidence verbatim from ONE field):", ""]
     out += [f"- **{f}**: {text}" for f, text in p.fields]
     return out + [""]
@@ -1425,11 +1960,24 @@ ROUND_RULES = {
     "write": "R3 (seed), R4 (para), R5 (lookalike), R8 (d), R7 and R10 (cell)",
     "check": "R2 (blind: label the query on its own), R6 (swap)",
 }
+# v2 adds R10 (v2, the retarget rows), R11 (real wording first), R12 (the swap partner), R13 (more
+# far paraphrases and D questions); v1's R10 keeps its name, "no shared policy wording".
+V2_ROUND_RULES = {
+    "label": ROUND_RULES["label"],
+    "write": "R3 (seed), R4 (para, with R13's extra far ones), R5 (lookalike), R8 (d), R7 with R11 and "
+    "v1's R10 (cell), R10 v2 (retarget)",
+    "check": "R2 (blind: label the query on its own), R6 with R12 (swap: the partner's record)",
+}
 
 
 def write_sheets(
-    inputs: Inputs, layer: dict[str, dict], round_: str, out_dir: Path, rules_sha256: str,
+    inputs: Inputs,
+    layer: dict[str, dict],
+    round_: str,
+    out_dir: Path,
+    rules_sha256: str,
     per_sheet: int = PRODUCTS_PER_SHEET,
+    rules_path: Path = RULES_PATH,
 ) -> list[Path]:
     refuse_inside_repo(out_dir)
     tasks = open_tasks(inputs, layer, round_)
@@ -1439,9 +1987,14 @@ def write_sheets(
     product_groups = [g for g in sorted(groups) if g in inputs.products]
     other_groups = [g for g in sorted(groups) if g not in inputs.products]
     if round_ == "check":
-        for g in product_groups:  # a blind sheet does not read in seed-then-paraphrase order
+        for g in (
+            product_groups
+        ):  # a blind sheet does not read in seed-then-paraphrase order
             groups[g].sort(key=lambda t: h("sheet", t.key))
-    chunks = [product_groups[i : i + per_sheet] for i in range(0, len(product_groups), per_sheet)]
+    chunks = [
+        product_groups[i : i + per_sheet]
+        for i in range(0, len(product_groups), per_sheet)
+    ]
     chunks += [[g] for g in other_groups]  # one department's cells per sheet
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1452,8 +2005,8 @@ def write_sheets(
             f"# Sheet {name} — round `{round_}`",
             "",
             (
-                f"Follow {RULES_PATH.relative_to(REPO_ROOT)} (sha256 `{rules_sha256[:16]}`): "
-                f"{ROUND_RULES[round_]}."
+                f"Follow {rules_path.relative_to(REPO_ROOT)} (sha256 `{rules_sha256[:16]}`): "
+                f"{(V2_ROUND_RULES if inputs.v2 is not None else ROUND_RULES)[round_]}."
             ),
             f"Write one JSON object per line into `{name}.rows.jsonl` beside this sheet, then run",
             f"`make workload-import IN={out_dir / (name + '.rows.jsonl')}`.",
@@ -1480,7 +2033,13 @@ WORKLOAD_VERSION = "v1"
 STAGE = "3.4-workload"
 STRATA = corpus_gate.STRATA
 SPLITS = corpus_gate.SPLITS
-STRATUM_ORDER = ("A", "C", "B-within", "B-cross", "D")  # the rank's tie order (design §2.6)
+STRATUM_ORDER = (
+    "A",
+    "C",
+    "B-within",
+    "B-cross",
+    "D",
+)  # the rank's tie order (design §2.6)
 MINIMAL_PAIR_KINDS = ("policy-condition", "condition-department")
 CONDITION_AXIS_NAMES = ("packaging", "grade", "region")
 SKEWS = (0.8, 1.1, 1.4)  # illustrative only; the run values are item 7.1's
@@ -1549,15 +2108,22 @@ def require_complete(inputs: Inputs, layer: dict[str, dict]) -> None:
             raise WorkloadStop(f"round {round_} has {len(missing)} open task(s)")
 
 
-def blind_agrees(inputs: Inputs, layer: dict[str, dict], target: str, answerable: bool,
-                 evidence: str | None = None) -> bool:
+def blind_agrees(
+    inputs: Inputs,
+    layer: dict[str, dict],
+    target: str,
+    answerable: bool,
+    evidence: str | None = None,
+) -> bool:
     """rules.md §8: the query labelled on its own must agree with what it was written to be."""
     row = layer[blind_key(target)]
     if not answerable:
         return not row["answerable"]
     product = inputs.products[layer[target]["doc_id"]]
-    return bool(row["answerable"]) and evidence is not None and overlaps(
-        product, row["evidence"], evidence
+    return (
+        bool(row["answerable"])
+        and evidence is not None
+        and overlaps(product, row["evidence"], evidence)
     )
 
 
@@ -1589,30 +2155,66 @@ def construct(inputs: Inputs, layer: dict[str, dict]) -> tuple[list[Record], Cou
     drops: Counter = Counter()
     out: list[Record] = []
 
-    def spec(qa_id, question, doc_id, cluster, role, origin, answerable, r2, **kw) -> Record:
-        rec = Record(qa_id, question, (doc_id,), doc_id, cluster, unit_of[doc_id], role, origin,
-                     answerable, r2, inputs.products[doc_id].department, **kw)
+    def spec(
+        qa_id, question, doc_id, cluster, role, origin, answerable, r2, **kw
+    ) -> Record:
+        rec = Record(
+            qa_id,
+            question,
+            (doc_id,),
+            doc_id,
+            cluster,
+            unit_of[doc_id],
+            role,
+            origin,
+            answerable,
+            r2,
+            inputs.products[doc_id].department,
+            **kw,
+        )
         out.append(rec)
         return rec
 
     first_seed: dict[str, Record] = {}
+    seed_rec: dict[str, Record] = {}
     for doc_id, refs in seed_refs(inputs, layer).items():
         for i, ref in enumerate(refs):
             line, label = inputs.pool[ref], labels[ref]
             stem = f"q-{doc_id}-{line.line_no}"
             cluster = f"c-{doc_id}-{line.line_no}"
-            dependants = PARAPHRASES_PER_SEED + (1 if i < SPEC_LOOKALIKES_PER_PRODUCT else 0)
+            dependants = len(para_kinds(inputs, doc_id)) + (
+                1 if i < SPEC_LOOKALIKES_PER_PRODUCT else 0
+            )
             if not blind_agrees(inputs, layer, f"seed:{ref}", True, label["evidence"]):
-                drops["spec seed: the blind label disagrees (its cluster and probes go too)"] += 1
+                drops[
+                    "spec seed: the blind label disagrees (its cluster and probes go too)"
+                ] += 1
                 drops["spec query dropped with its seed"] += dependants
                 continue
-            seed = spec(f"{stem}-seed", layer[f"seed:{ref}"]["question"], doc_id, cluster, "seed",
-                        "pqa", True, line.r2_answerable)
-            for kind in ("close", "far")[:PARAPHRASES_PER_SEED]:
+            seed = spec(
+                f"{stem}-seed",
+                layer[f"seed:{ref}"]["question"],
+                doc_id,
+                cluster,
+                "seed",
+                "pqa",
+                True,
+                line.r2_answerable,
+            )
+            seed_rec[ref] = seed
+            for kind in para_kinds(inputs, doc_id):
                 key = f"para:{ref}:{kind}"
                 if blind_agrees(inputs, layer, key, True, label["evidence"]):
-                    spec(f"{stem}-para-{kind}", layer[key]["question"], doc_id, cluster,
-                         "paraphrase", "claude", True, None)
+                    spec(
+                        f"{stem}-para-{kind}",
+                        layer[key]["question"],
+                        doc_id,
+                        cluster,
+                        "paraphrase",
+                        "claude",
+                        True,
+                        None,
+                    )
                 else:
                     drops["paraphrase: the blind label disagrees"] += 1
             if i < SPEC_LOOKALIKES_PER_PRODUCT:
@@ -1620,13 +2222,25 @@ def construct(inputs: Inputs, layer: dict[str, dict]) -> tuple[list[Record], Cou
                 key = f"lookalike:{ref}"
                 row = layer[key]
                 if blind_agrees(inputs, layer, key, True, row["evidence"]):
-                    spec(f"{stem}-look", row["question"], doc_id, f"{cluster}-look", "probe",
-                         "claude", True, None, pair_of=seed.qa_id, probe_kind="spec-attribute")
+                    spec(
+                        f"{stem}-look",
+                        row["question"],
+                        doc_id,
+                        f"{cluster}-look",
+                        "probe",
+                        "claude",
+                        True,
+                        None,
+                        pair_of=seed.qa_id,
+                        probe_kind="spec-attribute",
+                    )
                 else:
                     drops["lookalike: the blind label disagrees"] += 1
 
     for row in rows_of(layer, "swap"):
         a, b, ref = row["from"], row["doc_id"], row["ref"]
+        if v2_new(inputs, inputs.products[a].department):
+            continue  # R12, below
         seed = first_seed.get(a)
         if seed is None or seed.qa_id != f"q-{a}-{inputs.pool[ref].line_no}-seed":
             drops["name swap: its seed was dropped"] += 1
@@ -1635,14 +2249,62 @@ def construct(inputs: Inputs, layer: dict[str, dict]) -> tuple[list[Record], Cou
             drops["name swap: the partner's record cannot answer it"] += 1
             continue
         # The seed's real wording re-targeted to another product: pqa-template (rules.md §8).
-        spec(f"q-{b}-x-{a}-{inputs.pool[ref].line_no}", row["question"], b,
-             f"c-{b}-x-{a}", "probe", "pqa-template", True, None, pair_of=seed.qa_id,
-             probe_kind=swap_kind(row["answer"], labels[ref]["answer"], row["same_answer"]))
+        spec(
+            f"q-{b}-x-{a}-{inputs.pool[ref].line_no}",
+            row["question"],
+            b,
+            f"c-{b}-x-{a}",
+            "probe",
+            "pqa-template",
+            True,
+            None,
+            pair_of=seed.qa_id,
+            probe_kind=swap_kind(
+                row["answer"], labels[ref]["answer"], row["same_answer"]
+            ),
+        )
+
+    if inputs.v2 is not None:
+        for a, ref in r12_pairs(inputs, layer):
+            seed = seed_rec.get(ref)
+            if seed is None:
+                drops["name swap: its seed was dropped"] += 1
+                continue
+            rows = {
+                b: layer[f"swap:{ref}:{b}"]
+                for b in r12_candidates(inputs, a)
+                if f"swap:{ref}:{b}" in layer
+            }
+            differs = {
+                b: bool(r["answerable"])
+                and swap_kind(r["answer"], labels[ref]["answer"], r["same_answer"])
+                == "name-swap"
+                for b, r in rows.items()
+            }
+            b = r12_partner(list(rows), differs)
+            if b is None:
+                drops["name swap: no partner answers with a different value (R12)"] += 1
+                continue
+            line_no = inputs.pool[ref].line_no
+            spec(
+                f"q-{b}-x-{a}-{line_no}",
+                rows[b]["question"],
+                b,
+                f"c-{b}-x-{a}-{line_no}",
+                "probe",
+                "pqa-template",
+                True,
+                None,
+                pair_of=seed.qa_id,
+                probe_kind="name-swap",
+            )
 
     for row in natural_pairs_kept(layer):
         sides = {s: inputs.pool[row[s]] for s in ("a", "b")}
-        if not all(blind_agrees(inputs, layer, f"seed:{row[s]}", True, row[f"{s}_evidence"])
-                   for s in sides):
+        if not all(
+            blind_agrees(inputs, layer, f"seed:{row[s]}", True, row[f"{s}_evidence"])
+            for s in sides
+        ):
             drops["natural pair: a blind label disagrees"] += 1
             continue
         doc_id = row["doc_id"]
@@ -1650,59 +2312,147 @@ def construct(inputs: Inputs, layer: dict[str, dict]) -> tuple[list[Record], Cou
         for s, other in (("a", "b"), ("b", "a")):
             line = sides[s]
             if row["mark"] == "same":
-                spec(ids[s], layer[f"seed:{row[s]}"]["question"], doc_id,
-                     f"c-{doc_id}-{sides['a'].line_no}-natural", "natural", "pqa", True,
-                     line.r2_answerable)
+                spec(
+                    ids[s],
+                    layer[f"seed:{row[s]}"]["question"],
+                    doc_id,
+                    f"c-{doc_id}-{sides['a'].line_no}-natural",
+                    "natural",
+                    "pqa",
+                    True,
+                    line.r2_answerable,
+                )
             else:
-                spec(ids[s], layer[f"seed:{row[s]}"]["question"], doc_id,
-                     f"c-{doc_id}-{line.line_no}-natural", "probe", "pqa", True,
-                     line.r2_answerable, pair_of=ids[other], probe_kind="natural")
+                spec(
+                    ids[s],
+                    layer[f"seed:{row[s]}"]["question"],
+                    doc_id,
+                    f"c-{doc_id}-{line.line_no}-natural",
+                    "probe",
+                    "pqa",
+                    True,
+                    line.r2_answerable,
+                    pair_of=ids[other],
+                    probe_kind="natural",
+                )
     drops["natural pair: marked unanswerable"] += sum(
         1 for r in rows_of(layer, "natural") if r["mark"] == "unanswerable"
     )
 
     for ref in unanswerable_refs(inputs, layer):
         line = inputs.pool[ref]
-        stem, cluster = f"q-{line.doc_id}-{line.line_no}-u", f"c-{line.doc_id}-{line.line_no}-u"
+        stem, cluster = (
+            f"q-{line.doc_id}-{line.line_no}-u",
+            f"c-{line.doc_id}-{line.line_no}-u",
+        )
         if not blind_agrees(inputs, layer, f"seed:{ref}", False):
             drops["unanswerable seed: the blind label finds an answer"] += 1
-            drops["unanswerable query dropped with its seed"] += UNANSWERABLE_PARAPHRASES
+            drops["unanswerable query dropped with its seed"] += (
+                UNANSWERABLE_PARAPHRASES
+            )
             continue
-        spec(f"{stem}-seed", layer[f"seed:{ref}"]["question"], line.doc_id, cluster, "seed",
-             "pqa", False, line.r2_answerable)
+        spec(
+            f"{stem}-seed",
+            layer[f"seed:{ref}"]["question"],
+            line.doc_id,
+            cluster,
+            "seed",
+            "pqa",
+            False,
+            line.r2_answerable,
+        )
         for kind in ("close",)[:UNANSWERABLE_PARAPHRASES]:
             key = f"para:{ref}:{kind}"
             if blind_agrees(inputs, layer, key, False):
-                spec(f"{stem}-para-{kind}", layer[key]["question"], line.doc_id, cluster,
-                     "paraphrase", "claude", False, None)
+                spec(
+                    f"{stem}-para-{kind}",
+                    layer[key]["question"],
+                    line.doc_id,
+                    cluster,
+                    "paraphrase",
+                    "claude",
+                    False,
+                    None,
+                )
             else:
                 drops["unanswerable paraphrase: the blind label finds an answer"] += 1
 
     for doc_id, policy in sorted(d_assignments(inputs, layer).items()):
-        out.append(Record(f"q-{doc_id}-d", layer[f"d:{doc_id}"]["question"], (doc_id, policy),
-                          doc_id, f"c-{doc_id}-d", unit_of[doc_id], "d", "claude", True, None,
-                          inputs.products[doc_id].department))
+        out.append(
+            Record(
+                f"q-{doc_id}-d",
+                layer[f"d:{doc_id}"]["question"],
+                (doc_id, policy),
+                doc_id,
+                f"c-{doc_id}-d",
+                unit_of[doc_id],
+                "d",
+                "claude",
+                True,
+                None,
+                inputs.products[doc_id].department,
+            )
+        )
+
+    for doc_id, policy in sorted(d2_assignments(inputs, layer).items()):
+        out.append(
+            Record(
+                f"q-{doc_id}-d2",
+                layer[f"d2:{doc_id}"]["question"],
+                (doc_id, policy),
+                doc_id,
+                f"c-{doc_id}-d2",
+                unit_of[doc_id],
+                "d",
+                "claude",
+                True,
+                None,
+                inputs.products[doc_id].department,
+            )
+        )
 
     for cell in plan_cells(inputs, layer):
         row = layer[f"cell:{cell.cell_id}"]
         doc = inputs.policies[cell.doc_id]
         axis = doc["condition"]["axis"] if doc.get("condition") else None
         unit = policy_unit(doc, cell.shape)
-        if cell.variant == "dept":
+        if cell.variant == "dept" and inputs.v2 is not None:
+            # R10 (v2): each wording was rewritten to name one laptops product; same cluster and unit.
+            members = []
+            for i in range(len(row["wordings"])):
+                r10 = layer[f"retarget:q-{cell.cell_id}-w{i + 1}"]
+                members.append((f"w{i + 1}", r10["doc_id"], r10["question"]))
+        elif cell.variant == "dept":
             members = [(f"w{i + 1}", None, w) for i, w in enumerate(row["wordings"])]
         else:
-            members = [(p, p, row["wordings"][0].replace("{name}", names[p]))
-                       for p in cell.products]
+            members = [
+                (p, p, row["wordings"][0].replace("{name}", names[p]))
+                for p in cell.products
+            ]
         for n, (tag, product_id, question) in enumerate(members):
             problems = condition_problems(inputs, question, cell.doc_id)
             if problems:
                 raise WorkloadStop(f"cell {cell.cell_id}: a filled query {problems[0]}")
             pair = f"q-{cell.pair_cell}-{tag}" if cell.pair_cell else None
             role = "probe" if pair else ("seed" if n == 0 else "paraphrase")
-            out.append(Record(f"q-{cell.cell_id}-{tag}", question, (cell.doc_id,), product_id,
-                              f"c-{cell.cell_id}", unit, role, row["origin"], True, None,
-                              doc["category"], pair_of=pair,
-                              probe_kind=cell.probe_kind if pair else None, axis=axis))
+            out.append(
+                Record(
+                    f"q-{cell.cell_id}-{tag}",
+                    question,
+                    (cell.doc_id,),
+                    product_id,
+                    f"c-{cell.cell_id}",
+                    unit,
+                    role,
+                    row["origin"],
+                    True,
+                    None,
+                    doc["category"],
+                    pair_of=pair,
+                    probe_kind=cell.probe_kind if pair else None,
+                    axis=axis,
+                )
+            )
     return out, drops
 
 
@@ -1721,15 +2471,29 @@ def assign_split(records: list[Record], inputs: Inputs) -> dict[str, str]:
         by_unit[r.split_unit].append(r)
     split_of: dict[str, str] = {}
     count = 0
+    if inputs.v2 is not None:
+        # v2 (design 3.6, "The split"): a unit that holds a v1 query keeps v1's split, and only new
+        # units go through the rule below, continuing from v1's count.
+        pinned = inputs.v2.split_map
+        if pinned is None:
+            raise WorkloadStop("v2: the v1 split map is not loaded (build loads it)")
+        split_of = {u: s for u, s in pinned.items() if u in by_unit}
+        twin_units = {u for _, units in TWIN_UNIT_PAIRS for u in units}
+        count = sum(
+            1 for u in pinned if not u.startswith("u-product-") and u not in twin_units
+        )
     for pair_name, units in TWIN_UNIT_PAIRS:
         first = int(h("twin", pair_name)[0], 16) >> 3  # the first bit
         for unit, s in zip(units, (SPLITS[first], SPLITS[1 - first]), strict=True):
-            if unit in by_unit:
+            if unit in by_unit and unit not in split_of:
                 split_of[unit] = s
             count += 1
     policy_units = sorted(
-        (u for u, rs in by_unit.items() if rs[0].doc_ids[0].startswith("policy-") and
-         u not in split_of),
+        (
+            u
+            for u, rs in by_unit.items()
+            if rs[0].doc_ids[0].startswith("policy-") and u not in split_of
+        ),
         key=lambda u: (by_unit[u][0].department, h("policy-unit", u)),
     )
     for unit in policy_units:
@@ -1738,8 +2502,10 @@ def assign_split(records: list[Record], inputs: Inputs) -> dict[str, str]:
     totals: Counter = Counter()
     for unit, s in split_of.items():
         totals[(by_unit[unit][0].department, s)] += len(by_unit[unit])
-    leaf_units = sorted((u for u in by_unit if u not in split_of),
-                        key=lambda u: (inputs.products[u[2:]].leaf, h("unit-split", u)))
+    leaf_units = sorted(
+        (u for u in by_unit if u not in split_of),
+        key=lambda u: (inputs.products[u[2:]].leaf, h("unit-split", u)),
+    )
     for unit in leaf_units:
         dept = by_unit[unit][0].department
         s = min(SPLITS, key=lambda s: (totals[(dept, s)], SPLITS.index(s)))
@@ -1748,20 +2514,110 @@ def assign_split(records: list[Record], inputs: Inputs) -> dict[str, str]:
     return split_of
 
 
-def assign_stratum(rec: Record, by_id: dict[str, Record], members: list[Record],
-                   vectors: dict[str, list[float]]) -> str:
+def merge_swap_units(records: list[Record], inputs: Inputs) -> dict[str, str]:
+    """v2 only (design 4, RCA of step 5.10 and the author's decision of 2026-11-16, option e).
+
+    R12 takes a new department's swap partner from the whole leaf, so a `name-swap` probe may sit
+    in another unit than its `pair_of` seed. They would land in different splits, and W2 stops the
+    build. Here the probe's unit and its seed's unit become one unit before the split is assigned:
+    union-find, and the smallest unit id names the group. Every record of a joined unit takes the
+    group's id. A unit that holds a `v1` query (the pinned split map) never joins, and a probe of a
+    `v1` department never asks for a merge. Returns the old id -> group id of each unit that moved.
+    This replaces R12's "in the partner's unit" for the build; `rules-v2.md` is not edited, and
+    ADR-035 records the deviation."""
+    if inputs.v2 is None:
+        return {}
+    pinned = inputs.v2.split_map or {}
+    by_id = {r.qa_id: r for r in records}
+    parent: dict[str, str] = {}
+
+    def find(unit: str) -> str:
+        parent.setdefault(unit, unit)
+        while parent[unit] != unit:
+            parent[unit] = parent[parent[unit]]
+            unit = parent[unit]
+        return unit
+
+    for r in records:
+        if r.probe_kind != "name-swap" or not v2_new(inputs, r.department):
+            continue
+        seed = by_id.get(r.pair_of or "")
+        if seed is None or r.split_unit in pinned or seed.split_unit in pinned:
+            continue
+        a, b = find(r.split_unit), find(seed.split_unit)
+        if a != b:
+            low, high = sorted((a, b))
+            parent[high] = low
+    moved = {u: g for u in parent if (g := find(u)) != u}
+    for r in records:
+        if r.split_unit in moved:
+            r.split_unit = moved[r.split_unit]
+    return moved
+
+
+def read_drop_qa_id(inputs: Inputs, key: str) -> str:
+    """The qa_id `construct` gives the paraphrase of one layer key `para:<doc_id>:<line_no>:<kind>`
+    (`q-<doc_id>-<line_no>-para-<kind>`). A key of any other shape, or of a question not in the pool,
+    stops the build."""
+    parts = key.split(":")
+    ref = ":".join(parts[1:3])
+    if len(parts) != 4 or parts[0] != "para" or ref not in inputs.pool:
+        raise WorkloadStop(
+            f"V2_READ_DROPS: {key!r} is not a para key of a pooled question"
+        )
+    return f"q-{parts[1]}-{inputs.pool[ref].line_no}-para-{parts[3]}"
+
+
+def drop_read_queries(
+    records: list[Record],
+    inputs: Inputs,
+    drops: Counter,
+    keys: Iterable[str] | None = None,
+) -> list[Record]:
+    """v2 only (design 4, "The read of 60"; plan step 15.1). The records without the queries of
+    `V2_READ_DROPS`, each counted in `drops`. Called after the split is assigned, so no other query
+    changes split, and before the strata are computed. A key that matches no kept query (a typo, or
+    a query the blind check already dropped) stops the build: a typo must not drop nothing in
+    silence. v1 has no read set and the records come back as they are."""
+    if inputs.v2 is None:
+        return records
+    gone = {
+        read_drop_qa_id(inputs, k): k for k in (V2_READ_DROPS if keys is None else keys)
+    }
+    kept = {r.qa_id for r in records}
+    missing = sorted(k for q, k in gone.items() if q not in kept)
+    if missing:
+        raise WorkloadStop(
+            f"V2_READ_DROPS: {len(missing)} key(s) match no kept query: {', '.join(missing)}"
+        )
+    drops[READ_DROP_LABEL] += len(gone)
+    return [r for r in records if r.qa_id not in gone]
+
+
+def assign_stratum(
+    rec: Record,
+    by_id: dict[str, Record],
+    members: list[Record],
+    vectors: dict[str, list[float]],
+) -> str:
     """design.md §2.4, first match wins: D, B-within, B-cross, A, C."""
     kinds = {d.split("-", 1)[0] for d in rec.doc_ids}
     if {"product", "policy"} <= kinds:
         return "D"
     if rec.pair_of:
         target = by_id[rec.pair_of]
-        if rec.probe_kind == "condition-department" or target.product_id == rec.product_id:
+        if (
+            rec.probe_kind == "condition-department"
+            or target.product_id == rec.product_id
+        ):
             return "B-within"
         return "B-cross"
     best = max(
-        (corpus_gate.cosine(vectors[rec.qa_id], vectors[m.qa_id]) for m in members
-         if m.qa_id != rec.qa_id),
+        (
+            corpus_gate.cosine(vectors[rec.qa_id], vectors[m.qa_id])
+            for m in members
+            if m.qa_id != rec.qa_id
+        ),
         default=-1.0,
     )
     return "A" if best >= corpus_gate.SIM_FLOOR else "C"
@@ -1772,15 +2628,24 @@ def rank(records: list[Record]) -> list[Record]:
     `sha256(SEED:rank:qa_id)` order; at every position the stratum furthest below its share of
     records so far goes next (exact fractions; ties in STRATUM_ORDER). Every prefix holds each
     stratum's count within one of its share."""
-    by = {s: sorted((r for r in records if r.stratum == s), key=lambda r: h("rank", r.qa_id))
-          for s in STRATUM_ORDER}
+    by = {
+        s: sorted(
+            (r for r in records if r.stratum == s), key=lambda r: h("rank", r.qa_id)
+        )
+        for s in STRATUM_ORDER
+    }
     n = len(records)
     taken: Counter = Counter()
     out = []
     for pos in range(1, n + 1):
         live = [s for s in STRATUM_ORDER if taken[s] < len(by[s])]
-        best = max(live, key=lambda s: (Fraction(len(by[s]) * pos, n) - taken[s],
-                                        -STRATUM_ORDER.index(s)))
+        best = max(
+            live,
+            key=lambda s: (
+                Fraction(len(by[s]) * pos, n) - taken[s],
+                -STRATUM_ORDER.index(s),
+            ),
+        )
         out.append(by[best][taken[best]])
         taken[best] += 1
     for i, r in enumerate(out, 1):
@@ -1794,13 +2659,16 @@ def nearest_foreign(records: list[Record], vectors: dict[str, list[float]]) -> N
     norms = {r.qa_id: corpus_gate._norm(vectors[r.qa_id]) for r in records}
     for s in SPLITS:
         group = [r for r in records if r.split == s]
-        best: dict[str, tuple[float, Record | None]] = {r.qa_id: (-1.0, None) for r in group}
+        best: dict[str, tuple[float, Record | None]] = {
+            r.qa_id: (-1.0, None) for r in group
+        }
         for i, a in enumerate(group):
-            for b in group[i + 1:]:
+            for b in group[i + 1 :]:
                 if set(a.doc_ids) == set(b.doc_ids):
                     continue
-                sim = corpus_gate._cosine_with_norms(vectors[a.qa_id], vectors[b.qa_id],
-                                                     norms[a.qa_id], norms[b.qa_id])
+                sim = corpus_gate._cosine_with_norms(
+                    vectors[a.qa_id], vectors[b.qa_id], norms[a.qa_id], norms[b.qa_id]
+                )
                 for x, y in ((a, b), (b, a)):
                     if sim > best[x.qa_id][0]:
                         best[x.qa_id] = (sim, y)
@@ -1819,6 +2687,9 @@ class Workload:
     split_of: dict[str, str]
     drops: Counter
     leaks: dict = field(default_factory=dict)
+    merged: dict[str, str] = field(
+        default_factory=dict
+    )  # v2: unit -> the group it joined
 
 
 def cross_split_leaks(records: list[Record], vectors: dict[str, list[float]]) -> dict:
@@ -1832,27 +2703,36 @@ def cross_split_leaks(records: list[Record], vectors: dict[str, list[float]]) ->
     same_doc = d_term = -1.0
     for rs in on_doc.values():
         for i, a in enumerate(rs):
-            for b in rs[i + 1:]:
+            for b in rs[i + 1 :]:
                 if a.split == b.split:
                     continue
                 sim = corpus_gate.cosine(vectors[a.qa_id], vectors[b.qa_id])
                 same_doc = max(same_doc, sim)
                 if {a.role, b.role} & {"d"} and any(":term" in x.qa_id for x in (a, b)):
                     d_term = max(d_term, sim)
-    return {"same_document_max_cosine": round(same_doc, 4) if same_doc >= 0 else None,
-            "d_against_term_max_cosine": round(d_term, 4) if d_term >= 0 else None}
+    return {
+        "same_document_max_cosine": round(same_doc, 4) if same_doc >= 0 else None,
+        "d_against_term_max_cosine": round(d_term, 4) if d_term >= 0 else None,
+    }
 
 
 def build(inputs: Inputs, layer: dict[str, dict], vectors: dict[str, dict]) -> Workload:
     """Pure: model layer and vectors in, the ranked and split workload out. Stops (never re-draws)
     on any failed check."""
     records, drops = construct(inputs, layer)
-    stale = [r.qa_id for r in records
-             if r.qa_id not in vectors or vectors[r.qa_id]["question"] != r.question]
+    stale = [
+        r.qa_id
+        for r in records
+        if r.qa_id not in vectors or vectors[r.qa_id]["question"] != r.question
+    ]
     if stale:
-        raise WorkloadStop(f"{len(stale)} quer(y|ies) have no current vector; run workload-embed")
+        raise WorkloadStop(
+            f"{len(stale)} quer(y|ies) have no current vector; run workload-embed"
+        )
     vec = {r.qa_id: vectors[r.qa_id]["vector"] for r in records}
+    merged = merge_swap_units(records, inputs)
     split_of = assign_split(records, inputs)
+    records = drop_read_queries(records, inputs, drops)
     by_id = {r.qa_id: r for r in records}
     clusters: dict[str, list[Record]] = defaultdict(list)
     for r in records:
@@ -1863,14 +2743,26 @@ def build(inputs: Inputs, layer: dict[str, dict], vectors: dict[str, dict]) -> W
     nearest_foreign(records, vec)
     ranked = [r for s in SPLITS for r in rank([x for x in records if x.split == s])]
     check_workload(inputs, ranked)
-    return Workload(ranked, split_of, drops, cross_split_leaks(ranked, vec))
+    return Workload(ranked, split_of, drops, cross_split_leaks(ranked, vec), merged)
 
 
 def check_workload(inputs: Inputs, records: list[Record]) -> None:
     """W1, W2, W5 (the gate's own shape check), W6 and W16. A failure stops the build."""
-    queries = [corpus_gate.Query(r.qa_id, r.question, r.doc_ids, r.product_id or "", r.stratum,
-                                 "", r.split, r.cluster_id, r.pair_of or "", r.probe_kind or "")
-               for r in records]
+    queries = [
+        corpus_gate.Query(
+            r.qa_id,
+            r.question,
+            r.doc_ids,
+            r.product_id or "",
+            r.stratum,
+            "",
+            r.split,
+            r.cluster_id,
+            r.pair_of or "",
+            r.probe_kind or "",
+        )
+        for r in records
+    ]
     shape = corpus_gate.check_workload_shape(queries)
     problems = list(shape.detail)
     for r in records:
@@ -1881,7 +2773,9 @@ def check_workload(inputs: Inputs, records: list[Record]) -> None:
                 problems.append(f"{r.qa_id}: doc_id {d} is not in the corpus (W6)")
         policy_lane = any(d.startswith("policy-") for d in r.doc_ids)
         if policy_lane and r.product_id and inputs.products[r.product_id].risky:
-            problems.append(f"{r.qa_id}: names a risky product in a policy or D query (W6)")
+            problems.append(
+                f"{r.qa_id}: names a risky product in a policy or D query (W6)"
+            )
     for dept in sorted({r.department for r in records}):
         for s in SPLITS:
             if not any(r.department == dept and r.split == s for r in records):
@@ -1891,12 +2785,18 @@ def check_workload(inputs: Inputs, records: list[Record]) -> None:
             if not any(r.axis == axis and r.split == s for r in records):
                 problems.append(f"condition axis {axis} has no query in {s} (W16)")
     for s in SPLITS:
-        twins = sum(1 for r in records if r.split == s and r.probe_kind in MINIMAL_PAIR_KINDS)
+        twins = sum(
+            1 for r in records if r.split == s and r.probe_kind in MINIMAL_PAIR_KINDS
+        )
         if twins < MIN_TWINS_PER_SPLIT:
-            problems.append(f"{s} holds {twins} minimal-pair twins, below {MIN_TWINS_PER_SPLIT}"
-                            " (W16, T19)")
+            problems.append(
+                f"{s} holds {twins} minimal-pair twins, below {MIN_TWINS_PER_SPLIT}"
+                " (W16, T19)"
+            )
     if problems:
-        raise WorkloadStop("the workload fails its checks:\n  " + "\n  ".join(problems[:20]))
+        raise WorkloadStop(
+            "the workload fails its checks:\n  " + "\n  ".join(problems[:20])
+        )
 
 
 # --- what the runs will see (design.md §2.6, review M1, L5) ----------------------------------------
@@ -1913,18 +2813,22 @@ def zipf_cdf(n: int, skew: float) -> list[float]:
 
 def traffic_shares(records: list[Record], skew: float) -> dict[str, dict[str, float]]:
     """The exact share of requests per stratum and per probe kind at one skew, from the ranks."""
-    weights = [1 / r.popularity_rank ** skew for r in records]
+    weights = [1 / r.popularity_rank**skew for r in records]
     total = sum(weights)
     strata: Counter = Counter()
     kinds: Counter = Counter()
     for r, w in zip(records, weights, strict=True):
         strata[r.stratum] += w / total
         kinds[r.probe_kind or "none"] += w / total
-    return {"stratum": {k: round(v, 4) for k, v in sorted(strata.items())},
-            "probe_kind": {k: round(v, 4) for k, v in sorted(kinds.items())}}
+    return {
+        "stratum": {k: round(v, 4) for k, v in sorted(strata.items())},
+        "probe_kind": {k: round(v, 4) for k, v in sorted(kinds.items())},
+    }
 
 
-def simulate_lru(records: list[Record], skew: float, requests: int = LRU_REQUESTS) -> dict:
+def simulate_lru(
+    records: list[Record], skew: float, requests: int = LRU_REQUESTS
+) -> dict:
     """A seeded, model-free run of one split file: Zipf over its ranks (as `ask.js`), an LRU of
     `round(0.25 x K)` entries, one entry per query. Counts Tier-1 repeats, misses that find a
     cluster-mate cached (where Tier 2 would decide), and each probe kind requested while its
@@ -1969,108 +2873,176 @@ def canonical(obj: object) -> bytes:
 def counts_of(records: list[Record]) -> dict:
     return {
         "records": len(records),
-        "k_distinct_queries": len({corpus_gate.normalize_t1(r.question) for r in records}),
+        "k_distinct_queries": len(
+            {corpus_gate.normalize_t1(r.question) for r in records}
+        ),
         "cache_capacity": corpus_gate.derive_capacity(
-            len({corpus_gate.normalize_t1(r.question) for r in records})),
+            len({corpus_gate.normalize_t1(r.question) for r in records})
+        ),
         "strata": dict(sorted(Counter(r.stratum for r in records).items())),
-        "probe_kind": dict(sorted(Counter(r.probe_kind or "none" for r in records).items())),
+        "probe_kind": dict(
+            sorted(Counter(r.probe_kind or "none" for r in records).items())
+        ),
         "role": dict(sorted(Counter(r.role for r in records).items())),
         "origin": dict(sorted(Counter(r.origin for r in records).items())),
         "department": dict(sorted(Counter(r.department for r in records).items())),
         "axis": dict(sorted(Counter(r.axis or "none" for r in records).items())),
         "answerable_false": sum(1 for r in records if not r.answerable),
-        "minimal_pair_twins": sum(1 for r in records if r.probe_kind in MINIMAL_PAIR_KINDS),
-        "trap_fraction": round(corpus_gate.trap_fraction(
-            [corpus_gate.Query(r.qa_id, r.question, stratum=r.stratum,
-                               probe_kind=r.probe_kind or "") for r in records]), 4),
+        "minimal_pair_twins": sum(
+            1 for r in records if r.probe_kind in MINIMAL_PAIR_KINDS
+        ),
+        "trap_fraction": round(
+            corpus_gate.trap_fraction(
+                [
+                    corpus_gate.Query(
+                        r.qa_id,
+                        r.question,
+                        stratum=r.stratum,
+                        probe_kind=r.probe_kind or "",
+                    )
+                    for r in records
+                ]
+            ),
+            4,
+        ),
     }
 
 
-def make_manifest(workload: Workload, files: dict[str, bytes], inputs_digest: dict) -> dict:
+def make_manifest(
+    workload: Workload,
+    files: dict[str, bytes],
+    inputs_digest: dict,
+    version: str = "v1",
+    stage: str = "3.4-workload",
+) -> dict:
     """The tracked record (spec W9): hashes and counts only. No question, no asin, no qa_id; the
     product units appear only as a hash of their list."""
     units = sorted(workload.split_of)
     product_units = [u for u in units if u.startswith("u-product-")]
     return {
-        "stage": STAGE,
-        "workload_version": WORKLOAD_VERSION,
+        "stage": stage,
+        "workload_version": version,
         "seed": SEED,
         "model_id": MODEL_ID,
         "inputs": inputs_digest,
-        "outputs": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},
+        "outputs": {
+            name: hashlib.sha256(data).hexdigest()
+            for name, data in sorted(files.items())
+        },
         "units": {
             "product_units": len(product_units),
             "policy_units": len(units) - len(product_units),
             "unit_list_sha256": hashlib.sha256(canonical(units)).hexdigest(),
             "assignment_sha256": hashlib.sha256(
-                canonical(sorted(workload.split_of.items()))).hexdigest(),
+                canonical(sorted(workload.split_of.items()))
+            ).hexdigest(),
         },
         "counts": {
             "whole": counts_of(workload.records),
-            **{s: counts_of([r for r in workload.records if r.split == s]) for s in SPLITS},
+            **{
+                s: counts_of([r for r in workload.records if r.split == s])
+                for s in SPLITS
+            },
         },
         "drops": dict(sorted(workload.drops.items())),
         "cross_split": workload.leaks,
     }
 
 
-def output_files(workload: Workload) -> dict[str, bytes]:
+def output_files(workload: Workload, version: str = "v1") -> dict[str, bytes]:
     whole = [r.to_json() for r in workload.records]
-    files = {f"workload-{WORKLOAD_VERSION}.json": canonical(whole)}
+    files = {f"workload-{version}.json": canonical(whole)}
     for s in SPLITS:
-        files[f"workload-{WORKLOAD_VERSION}-{s}.json"] = canonical(corpus_gate.derive_split(whole, s))
+        files[f"workload-{version}-{s}.json"] = canonical(
+            corpus_gate.derive_split(whole, s)
+        )
     return files
 
 
 MANIFEST_NAME = "workload-manifest.json"
 
 
-def write_outputs(files: dict[str, bytes], manifest: dict, data_dir: Path,
-                  work_dir: Path = WORK_DIR) -> None:
+def write_outputs(
+    files: dict[str, bytes],
+    manifest: dict,
+    data_dir: Path,
+    work_dir: Path = WORK_DIR,
+    manifest_name: str = MANIFEST_NAME,
+) -> None:
     """Every file to a temporary name in the ignored work folder first (it holds PQA text, so a
     crash must not leave it where git can see it), then into place, the manifest last: a run that
     dies half way leaves a manifest that no longer matches, and `workload-verify` says so."""
     work_dir.mkdir(parents=True, exist_ok=True)
-    tmp = {name: work_dir / f".tmp-{os.getpid()}-{name}" for name in [*files, MANIFEST_NAME]}
+    tmp = {
+        name: work_dir / f".tmp-{os.getpid()}-{name}"
+        for name in [*files, manifest_name]
+    }
     try:
         for name, data in files.items():
             tmp[name].write_bytes(data)
-        tmp[MANIFEST_NAME].write_bytes(canonical(manifest))
-        for name in [*files, MANIFEST_NAME]:
+        tmp[manifest_name].write_bytes(canonical(manifest))
+        for name in [*files, manifest_name]:
             os.replace(tmp[name], data_dir / name)
     finally:
         for path in tmp.values():
             path.unlink(missing_ok=True)
 
 
-def verify_outputs(inputs: Inputs, data_dir: Path, inputs_now: dict | None = None) -> list[str]:
+def verify_outputs(
+    inputs: Inputs,
+    data_dir: Path,
+    inputs_now: dict | None = None,
+    version: str = "v1",
+    manifest_name: str = MANIFEST_NAME,
+) -> list[str]:
     """`make workload-verify`: re-hash the three files against the manifest, re-derive the split
     files (the gate's own check), re-run the shape, W6 and W16 checks on what is on disk, and
     recompute the counts of each file (so K and the capacity are not just read back). Given
     `inputs_now`, the current hashes of the selection, the policies, rules.md, the model layer and
     the vectors, it also fails when an input no longer matches the manifest (review F6)."""
-    manifest_path = data_dir / MANIFEST_NAME
+    manifest_path = data_dir / manifest_name
     if not manifest_path.is_file():
-        return [f"no {MANIFEST_NAME}"]
+        return [f"no {manifest_name}"]
     manifest = json.loads(manifest_path.read_text())
     problems = []
     for name, digest in manifest["outputs"].items():
         path = data_dir / name
-        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        if (
+            not path.is_file()
+            or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+        ):
             problems.append(f"{name} is missing or differs from the manifest")
     if inputs_now is not None:
-        problems += [f"input {key} differs from the manifest: the build is out of date"
-                     for key, digest in manifest["inputs"].items() if inputs_now.get(key) != digest]
+        problems += [
+            f"input {key} differs from the manifest: the build is out of date"
+            for key, digest in manifest["inputs"].items()
+            if inputs_now.get(key) != digest
+        ]
     if problems:
         return problems
-    whole = data_dir / f"workload-{WORKLOAD_VERSION}.json"
+    whole = data_dir / f"workload-{version}.json"
     split_files = corpus_gate.check_split_files(whole)
     problems += split_files.detail
     records = [
-        Record(r["qa_id"], r["question"], tuple(r["doc_ids"]), r["product_id"], r["cluster_id"],
-               r["split_unit"], r["role"], r["origin"], r["answerable"], r["r2_answerable"],
-               _department(inputs, r), r["pair_of"], r["probe_kind"], _axis(inputs, r),
-               r["stratum"], r["split"], r["popularity_rank"])
+        Record(
+            r["qa_id"],
+            r["question"],
+            tuple(r["doc_ids"]),
+            r["product_id"],
+            r["cluster_id"],
+            r["split_unit"],
+            r["role"],
+            r["origin"],
+            r["answerable"],
+            r["r2_answerable"],
+            _department(inputs, r),
+            r["pair_of"],
+            r["probe_kind"],
+            _axis(inputs, r),
+            r["stratum"],
+            r["split"],
+            r["popularity_rank"],
+        )
         for r in json.loads(whole.read_text())
     ]
     try:
@@ -2080,13 +3052,19 @@ def verify_outputs(inputs: Inputs, data_dir: Path, inputs_now: dict | None = Non
     for name in ("whole", *SPLITS):
         rs = records if name == "whole" else [r for r in records if r.split == name]
         if counts_of(rs) != manifest["counts"][name]:
-            problems.append(f"the counts of {name} (K, capacity, strata, ...) differ from the manifest")
+            problems.append(
+                f"the counts of {name} (K, capacity, strata, ...) differ from the manifest"
+            )
     return problems
 
 
 def _department(inputs: Inputs, r: dict) -> str:
     d = r["doc_ids"][0]
-    return inputs.products[d].department if d in inputs.products else inputs.policies[d]["category"]
+    return (
+        inputs.products[d].department
+        if d in inputs.products
+        else inputs.policies[d]["category"]
+    )
 
 
 def _axis(inputs: Inputs, r: dict) -> str | None:
@@ -2097,23 +3075,31 @@ def _axis(inputs: Inputs, r: dict) -> str | None:
     return None
 
 
-def embed_all(inputs: Inputs, layer: dict[str, dict],
-              embed: Callable[[str], list[float]]) -> dict[str, dict]:
+def embed_all(
+    inputs: Inputs, layer: dict[str, dict], embed: Callable[[str], list[float]]
+) -> dict[str, dict]:
     """The only model call: every query's vector under the frozen query path (`search_query: `),
     keyed by qa_id with its text, so a changed question cannot reuse an old vector. `embed` is
     injected; tests pass a fake."""
     records, _ = construct(inputs, layer)
-    return {r.qa_id: {"question": r.question, "vector": embed(r.question)}
-            for r in sorted(records, key=lambda r: r.qa_id)}
+    return {
+        r.qa_id: {"question": r.question, "vector": embed(r.question)}
+        for r in sorted(records, key=lambda r: r.qa_id)
+    }
 
 
-def build_report(workload: Workload, manifest: dict) -> str:
+def build_report(
+    workload: Workload,
+    manifest: dict,
+    title: str = "# Build report — item 3.4 (written by `make workload-build`)",
+) -> str:
     """evidence/build.md: counts only -- no question, no asin, no qa_id."""
-    lines = ["# Build report — item 3.4 (written by `make workload-build`)", ""]
+    lines = [title, ""]
     for name in ("whole", *SPLITS):
         c = manifest["counts"][name]
         lines += [
-            f"## {name}", "",
+            f"## {name}",
+            "",
             (
                 f"- records {c['records']} · K {c['k_distinct_queries']} · capacity "
                 f"{c['cache_capacity']} · unanswerable {c['answerable_false']} · minimal-pair "
@@ -2144,13 +3130,29 @@ def build_report(workload: Workload, manifest: dict) -> str:
         lines.append("")
     lines += ["## Cosines", ""]
     for s in STRATA:
-        vals = sorted(r.nearest_foreign_cos for r in workload.records
-                      if r.stratum == s and r.nearest_foreign_cos is not None)
+        vals = sorted(
+            r.nearest_foreign_cos
+            for r in workload.records
+            if r.stratum == s and r.nearest_foreign_cos is not None
+        )
         if vals:
-            lines.append(f"- {s}: nearest foreign cosine min {vals[0]} · median "
-                         f"{vals[len(vals) // 2]} · max {vals[-1]} · ≥ 0.85: "
-                         f"{sum(v >= corpus_gate.SIM_FLOOR for v in vals)}")
+            lines.append(
+                f"- {s}: nearest foreign cosine min {vals[0]} · median "
+                f"{vals[len(vals) // 2]} · max {vals[-1]} · ≥ 0.85: "
+                f"{sum(v >= corpus_gate.SIM_FLOOR for v in vals)}"
+            )
     lines += [f"- across the splits: {workload.leaks}"]
+    if workload.merged:
+        groups = set(workload.merged.values())
+        lines += [
+            "",
+            "## Units merged (v2, R12 deviation, design.md §4)",
+            "",
+            (
+                f"- {len(workload.merged)} unit(s) took the id of {len(groups)} group(s): the unit of "
+                "a name-swap probe and the unit of its seed, joined before the split"
+            ),
+        ]
     lines += ["", "## Drops (rules.md §8)", ""]
     lines += [f"- {k}: {v}" for k, v in sorted(workload.drops.items())] or ["- none"]
     return "\n".join(lines) + "\n"
@@ -2167,7 +3169,11 @@ NOT_ASSIGNED = ("ambiguous", "not_covered", "not_policy")
 
 def _rate(k: int, n: int) -> str:
     ci = select_pqa.wilson(k, n)
-    return f"{k} / {n} ({k / n:.3f}, Wilson 95 % {ci[0]} – {ci[1]})" if ci else f"{k} / {n}"
+    return (
+        f"{k} / {n} ({k / n:.3f}, Wilson 95 % {ci[0]} – {ci[1]})"
+        if ci
+        else f"{k} / {n}"
+    )
 
 
 def batch_totals(text: str) -> dict[str, Counter]:
@@ -2178,15 +3184,21 @@ def batch_totals(text: str) -> dict[str, Counter]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) != 8 or not cells[0][:4].isdigit():
             continue
-        accepted = Counter({t: int(n) for t, n in (p.rsplit(" ", 1) for p in cells[5].split(", "))})
+        accepted = Counter(
+            {t: int(n) for t, n in (p.rsplit(" ", 1) for p in cells[5].split(", "))}
+        )
         if set(accepted) == {"relabel"}:
             kind = "relabel"
         elif set(accepted) <= LABEL_ROUND_TYPES:
             kind = "pass 1"
         else:
             continue
-        out[kind].update(batches=1, accepted=accepted.total(), skipped=int(cells[6]),
-                         rejected=int(cells[7]))
+        out[kind].update(
+            batches=1,
+            accepted=accepted.total(),
+            skipped=int(cells[6]),
+            rejected=int(cells[7]),
+        )
     return out
 
 
@@ -2194,7 +3206,9 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
     """evidence/labels.md: counts only -- no question, no asin, no product doc_id."""
     labels = first_labels(layer)
     depts = departments(inputs)
-    by: dict[tuple[str, bool], list[bool]] = defaultdict(list)  # (department, R2 tag) -> Claude
+    by: dict[tuple[str, bool], list[bool]] = defaultdict(
+        list
+    )  # (department, R2 tag) -> Claude
     for ref, r in labels.items():
         line = inputs.pool[ref]
         by[(line.department, bool(line.r2_answerable))].append(bool(r["answerable"]))
@@ -2204,7 +3218,8 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
 
     lines = ["# Pass-1 labels — item 3.4 (written by `make workload-labels`)", ""]
     lines += [
-        "## Yield: Claude-answerable among the labelled spec questions", "",
+        "## Yield: Claude-answerable among the labelled spec questions",
+        "",
         "| Department | R2-answerable | R2-unanswerable (sample) | Both |",
         "| :--- | ---: | ---: | ---: |",
     ]
@@ -2212,33 +3227,49 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
         keep = [d] if d else depts
         yes = [v for k in keep for v in by[(k, True)]]
         no = [v for k in keep for v in by[(k, False)]]
-        lines.append(f"| {d or '**all**'} | {cell(yes)} | {cell(no)} | {cell(yes + no)} |")
+        lines.append(
+            f"| {d or '**all**'} | {cell(yes)} | {cell(no)} | {cell(yes + no)} |"
+        )
     yes_all = [v for d in depts for v in by[(d, True)]]
     no_all = [v for d in depts for v in by[(d, False)]]
     total = sum(yes_all) + sum(no_all)
-    verdict = "continue" if total >= YIELD_FLOOR else "STOP: show the author (plan step 8)"
-    lines += ["", f"U1 check: yield {total} against the floor {YIELD_FLOOR} → {verdict}.", ""]
+    verdict = (
+        "continue" if total >= YIELD_FLOOR else "STOP: show the author (plan step 8)"
+    )
+    lines += [
+        "",
+        f"U1 check: yield {total} against the floor {YIELD_FLOOR} → {verdict}.",
+        "",
+    ]
 
     precision = _rate(sum(yes_all), len(yes_all))
     npv = _rate(len(no_all) - sum(no_all), len(no_all))
     lines += [
-        "## R2 against Claude (Claude's label as the reference)", "",
+        "## R2 against Claude (Claude's label as the reference)",
+        "",
         f"- Precision of R2 (Claude-answerable among R2-answerable): {precision}",
         f"- NPV of R2 (Claude-unanswerable among the R2-unanswerable sample): {npv}",
-        (f"  The sample is the first {R2_UNANSWERABLE_SAMPLE} per department in hash order, so the "
-         "NPV estimates the pool's R2-unanswerable spec questions; the precision is a census."),
+        (
+            f"  The sample is the first {R2_UNANSWERABLE_SAMPLE} per department in hash order, so the "
+            "NPV estimates the pool's R2-unanswerable spec questions; the precision is a census."
+        ),
         "",
     ]
 
-    pairs = [(labels[f"{r['doc_id']}:{r['line_no']}"], r) for r in rows_of(layer, "relabel")]
+    pairs = [
+        (labels[f"{r['doc_id']}:{r['line_no']}"], r) for r in rows_of(layer, "relabel")
+    ]
     both = [(a, b) for a, b in pairs if a["answerable"] and b["answerable"]]
     same = _rate(sum(a["answerable"] == b["answerable"] for a, b in pairs), len(pairs))
     lost = sum(a["answerable"] and not b["answerable"] for a, b in pairs)
     gained = sum(b["answerable"] and not a["answerable"] for a, b in pairs)
-    overlap = sum(overlaps(inputs.products[a["doc_id"]], a["evidence"], b["evidence"])
-                  for a, b in both)
+    overlap = sum(
+        overlaps(inputs.products[a["doc_id"]], a["evidence"], b["evidence"])
+        for a, b in both
+    )
     lines += [
-        f"## Repeat agreement (RELABEL = {RELABEL})", "",
+        f"## Repeat agreement (RELABEL = {RELABEL})",
+        "",
         f"- Same answerable flag: {same}",
         f"- Pass 1 answerable, repeat not: {lost} · pass 1 not, repeat answerable: {gained}",
         f"- Both answerable, evidence overlapping (same field, spans intersect): {overlap} / {len(both)}",
@@ -2247,8 +3278,10 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
 
     lines += ["## Imports (evidence/batches.md)", ""]
     for kind, c in batch_totals(batches_text).items():
-        lines.append(f"- {kind}: {c['batches']} batches · {c['accepted']} rows accepted · "
-                     f"{c['skipped']} skipped · {c['rejected']} rejected")
+        lines.append(
+            f"- {kind}: {c['batches']} batches · {c['accepted']} rows accepted · "
+            f"{c['skipped']} skipped · {c['rejected']} rejected"
+        )
     lines.append("")
 
     policy = rows_of(layer, "policy")
@@ -2257,21 +3290,39 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
         return r["assign"] if r["assign"] in NOT_ASSIGNED else "assigned"
 
     lines += [
-        "## Policy assignments (R7 a)", "",
+        "## Policy assignments (R7 a)",
+        "",
         "| Department | assigned | ambiguous | not_covered | not_policy |",
         "| :--- | ---: | ---: | ---: | ---: |",
     ]
     for d in [*depts, None]:
-        c = Counter(kind_of(r) for r in policy if d is None or inputs.products[r["doc_id"]].department == d)
-        lines.append(f"| {d or '**all**'} | " + " | ".join(
-            str(c[k]) for k in ("assigned", *NOT_ASSIGNED)) + " |")
-    assigned = Counter((r["assign"], r["shape"], r["variant"]) for r in policy if kind_of(r) == "assigned")
-    ambiguous = Counter((r["kind"], r["shape"]) for r in policy if r["assign"] == "ambiguous")
+        c = Counter(
+            kind_of(r)
+            for r in policy
+            if d is None or inputs.products[r["doc_id"]].department == d
+        )
+        lines.append(
+            f"| {d or '**all**'} | "
+            + " | ".join(str(c[k]) for k in ("assigned", *NOT_ASSIGNED))
+            + " |"
+        )
+    assigned = Counter(
+        (r["assign"], r["shape"], r["variant"])
+        for r in policy
+        if kind_of(r) == "assigned"
+    )
+    ambiguous = Counter(
+        (r["kind"], r["shape"]) for r in policy if r["assign"] == "ambiguous"
+    )
     lines += ["", "Assigned, by document, shape and variant:", ""]
-    lines += [f"- {doc} · {shape}{' · ' + v if v else ''}: {n}"
-              for (doc, shape, v), n in sorted(assigned.items())] or ["- none"]
+    lines += [
+        f"- {doc} · {shape}{' · ' + v if v else ''}: {n}"
+        for (doc, shape, v), n in sorted(assigned.items())
+    ] or ["- none"]
     lines += ["", "Ambiguous, by kind and shape:", ""]
-    lines += [f"- {k} · {shape}: {n}" for (k, shape), n in sorted(ambiguous.items())] or ["- none"]
+    lines += [
+        f"- {k} · {shape}: {n}" for (k, shape), n in sorted(ambiguous.items())
+    ] or ["- none"]
 
     marks = Counter(r["mark"] for r in rows_of(layer, "natural"))
     seeds = seed_refs(inputs, layer)
@@ -2279,7 +3330,9 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
     n_seeds = sum(len(v) for v in seeds.values())
     n_unanswerable = len(unanswerable_refs(inputs, layer))
     lines += [
-        "", "## Names, natural pairs and what pass 2 draws on", "",
+        "",
+        "## Names, natural pairs and what pass 2 draws on",
+        "",
         f"- Names: {len(rows_of(layer, 'name'))} of {len(inputs.products)} products",
         "- Natural pairs: " + ", ".join(f"{m} {n}" for m, n in sorted(marks.items())),
         f"- Spec seeds: {n_seeds} ({SPEC_SEEDS_PER_PRODUCT} per product; {short} products have fewer)",
@@ -2291,29 +3344,44 @@ def labels_report(inputs: Inputs, layer: dict[str, dict], batches_text: str) -> 
 # =================================================================================================
 # The author's read (plan step 10, review M6 d)
 # =================================================================================================
-AUTHOR_SHEET_PATH = WORK_DIR / "author-read.csv"  # gitignored with data/v1-draft/: it holds PQA text
+AUTHOR_SHEET_PATH = (
+    WORK_DIR / "author-read.csv"
+)  # gitignored with data/v1-draft/: it holds PQA text
 AUTHOR_REPORT_PATH = TRAIL / "evidence" / "author-read.md"
 AUTHOR_READ_TYPES = ("seed", "para", "lookalike", "swap", "d", "cell")
 AUTHOR_READ_PER_TYPE = 5  # 6 types x 5: the plan's 30 rows
-AUTHOR_READ_STOP = 3  # plan step 10: 3 or more of the 30 breaking their rule stop the task
+AUTHOR_READ_STOP = (
+    3  # plan step 10: 3 or more of the 30 breaking their rule stop the task
+)
 AUTHOR_MARKS = ("rule_ok", "shopper")
-AUTHOR_COLUMNS = ("item", "key", "type", "rule", "question", "compare_question", "compare_answer",
-                  "answer", "evidence", *AUTHOR_MARKS, "note")
+AUTHOR_COLUMNS = (
+    "item",
+    "key",
+    "type",
+    "rule",
+    "question",
+    "compare_question",
+    "compare_answer",
+    "answer",
+    "evidence",
+    *AUTHOR_MARKS,
+    "note",
+)
 NOT_ANSWERABLE = "(not answerable)"
 AUTHOR_RULES = {
     "seed": "A rewrite of the original question: the same meaning, the product named, no new "
-            "fact. So the answer stays the original's.",
+    "fact. So the answer stays the original's.",
     "para": "A paraphrase of the compare question: it keeps the compare answer.",
     "lookalike": "Same product, a different fact: the answer must differ from the compare answer.",
     "name-swap": "The compare question with another product's name: its answer differs from the "
-                 "first product's (the compare answer).",
+    "first product's (the compare answer).",
     "name-swap-same": "The compare question with another product's name: its answer is the same "
-                      "as the first product's (the compare answer). Kept, never a trap.",
+    "as the first product's (the compare answer). Kept, never a trap.",
     "d": "Needs one fact from the product record and the policy's term: the answer holds a term.",
     "cell": "A policy question on this part of the policy: it names its own condition (when the "
-            "policy has one) and no other.",
+    "policy has one) and no other.",
     "cell-twin": "A policy question that differs from the compare question only in its condition, "
-                 "so its answer differs too.",
+    "so its answer differs too.",
 }
 
 
@@ -2346,7 +3414,9 @@ def author_type(record: Record, inputs: Inputs) -> str | None:
     return {"seed": "seed", "paraphrase": "para"}.get(record.role)
 
 
-def author_candidates(inputs: Inputs, layer: dict[str, dict]) -> dict[str, list[AuthorItem]]:
+def author_candidates(
+    inputs: Inputs, layer: dict[str, dict]
+) -> dict[str, list[AuthorItem]]:
     """Every row of the read types whose query the build keeps (rules.md §8): the records come
     from `construct`, so a row the build drops is never read. A row is found by the query id
     `construct` gives it; a kept record no row matches stops, so the two cannot drift silently."""
@@ -2367,33 +3437,95 @@ def author_candidates(inputs: Inputs, layer: dict[str, dict]) -> dict[str, list[
         seed_q = layer[f"seed:{ref}"]["question"]
         first = label["answer"] if label["answerable"] else NOT_ANSWERABLE
         if f"{stem}-seed" in kept:
-            out["seed"].append(AuthorItem(f"seed:{ref}", "seed", AUTHOR_RULES["seed"], seed_q,
-                                          line.text.strip(), first, *blind(f"seed:{ref}")))
-        for kind in ("close", "far"):
+            out["seed"].append(
+                AuthorItem(
+                    f"seed:{ref}",
+                    "seed",
+                    AUTHOR_RULES["seed"],
+                    seed_q,
+                    line.text.strip(),
+                    first,
+                    *blind(f"seed:{ref}"),
+                )
+            )
+        for kind in para_kinds(inputs, line.doc_id):
             key = f"para:{ref}:{kind}"
             if f"{stem}-para-{kind}" in kept:
-                out["para"].append(AuthorItem(key, "para", AUTHOR_RULES["para"],
-                                              layer[key]["question"], seed_q, first, *blind(key)))
+                out["para"].append(
+                    AuthorItem(
+                        key,
+                        "para",
+                        AUTHOR_RULES["para"],
+                        layer[key]["question"],
+                        seed_q,
+                        first,
+                        *blind(key),
+                    )
+                )
         row = layer.get(f"lookalike:{ref}")
         if not u and row and f"{stem}-look" in kept:
-            out["lookalike"].append(AuthorItem(row["key"], "lookalike", AUTHOR_RULES["lookalike"],
-                                               row["question"], seed_q, first, row["answer"],
-                                               row["evidence"]))
+            out["lookalike"].append(
+                AuthorItem(
+                    row["key"],
+                    "lookalike",
+                    AUTHOR_RULES["lookalike"],
+                    row["question"],
+                    seed_q,
+                    first,
+                    row["answer"],
+                    row["evidence"],
+                )
+            )
 
     for row in rows_of(layer, "swap"):
-        record = kept.get(f"q-{row['doc_id']}-x-{row['from']}-{inputs.pool[row['ref']].line_no}")
+        record = kept.get(
+            f"q-{row['doc_id']}-x-{row['from']}-{inputs.pool[row['ref']].line_no}"
+        )
         if record:
-            out["swap"].append(AuthorItem(row["key"], "swap", AUTHOR_RULES[record.probe_kind],
-                                          row["question"], layer[f"seed:{row['ref']}"]["question"],
-                                          labels[row["ref"]]["answer"], row["answer"],
-                                          row["evidence"]))
+            out["swap"].append(
+                AuthorItem(
+                    row["key"],
+                    "swap",
+                    AUTHOR_RULES[record.probe_kind],
+                    row["question"],
+                    layer[f"seed:{row['ref']}"]["question"],
+                    labels[row["ref"]]["answer"],
+                    row["answer"],
+                    row["evidence"],
+                )
+            )
 
     for doc_id, policy in sorted(d_assignments(inputs, layer).items()):
         if f"q-{doc_id}-d" in kept:
             row, doc = layer[f"d:{doc_id}"], inputs.policies[policy]
-            out["d"].append(AuthorItem(row["key"], "d", AUTHOR_RULES["d"], row["question"], "",
-                                       f"policy {policy}; terms: {' | '.join(doc['terms'])}",
-                                       row["answer"], row["evidence"]))
+            out["d"].append(
+                AuthorItem(
+                    row["key"],
+                    "d",
+                    AUTHOR_RULES["d"],
+                    row["question"],
+                    "",
+                    f"policy {policy}; terms: {' | '.join(doc['terms'])}",
+                    row["answer"],
+                    row["evidence"],
+                )
+            )
+
+    for doc_id, policy in sorted(d2_assignments(inputs, layer).items()):
+        if f"q-{doc_id}-d2" in kept:
+            row, doc = layer[f"d2:{doc_id}"], inputs.policies[policy]
+            out["d"].append(
+                AuthorItem(
+                    row["key"],
+                    "d",
+                    AUTHOR_RULES["d"],
+                    row["question"],
+                    "",
+                    f"policy {policy}; terms: {' | '.join(doc['terms'])}",
+                    row["answer"],
+                    row["evidence"],
+                )
+            )
 
     cells = {c.cell_id: c for c in plan_cells(inputs, layer)}
 
@@ -2408,70 +3540,162 @@ def author_candidates(inputs: Inputs, layer: dict[str, dict]) -> dict[str, list[
         product = cell.products[0] if cell.products else None
         pair = cells.get(cell.pair_cell) if cell.pair_cell else None
         cond = inputs.policies[cell.doc_id].get("condition")
-        info = (f"policy {cell.doc_id}; part: {cell.shape}"
-                + (f" ({cell.variant})" if cell.variant else "")
-                + f"; condition: {cond['value'] if cond else 'none'}")
-        out["cell"].append(AuthorItem(f"cell:{cell.cell_id}", "cell",
-                                      AUTHOR_RULES["cell-twin" if pair else "cell"],
-                                      filled(cell, product), filled(pair, product) if pair else "",
-                                      info, "", ""))
+        info = (
+            f"policy {cell.doc_id}; part: {cell.shape}"
+            + (f" ({cell.variant})" if cell.variant else "")
+            + f"; condition: {cond['value'] if cond else 'none'}"
+        )
+        out["cell"].append(
+            AuthorItem(
+                f"cell:{cell.cell_id}",
+                "cell",
+                AUTHOR_RULES["cell-twin" if pair else "cell"],
+                filled(cell, product),
+                filled(pair, product) if pair else "",
+                info,
+                "",
+                "",
+            )
+        )
 
     # One read row per kept query, but one per cell (a cell's products share its wording).
-    queries = {(author_type(r, inputs), r.cluster_id if r.doc_ids[0] in inputs.policies
-                else r.qa_id) for r in records}
+    queries = {
+        (
+            author_type(r, inputs),
+            r.cluster_id if r.doc_ids[0] in inputs.policies else r.qa_id,
+        )
+        for r in records
+    }
     expected = Counter(t for t, _ in queries)
     for t in AUTHOR_READ_TYPES:
         if expected[t] != len(out[t]):
-            raise WorkloadStop(f"author read: {len(out[t])} {t} rows match {expected[t]} kept "
-                               f"queries; the query ids drifted from construct")
+            raise WorkloadStop(
+                f"author read: {len(out[t])} {t} rows match {expected[t]} kept "
+                f"queries; the query ids drifted from construct"
+            )
     return out
 
 
-def author_sample(inputs: Inputs, layer: dict[str, dict]) -> tuple[list[AuthorItem], dict]:
+def item_department(inputs: Inputs, item: AuthorItem) -> str:
+    """The department a read row belongs to, from its key: `seed:<doc>:<line>`, `para:<doc>:<line>:<kind>`,
+    `lookalike:<doc>:<line>`, `swap:<doc>:<line>:<partner>`, `d:<doc>` or `cell:<policy doc>:<shape>`."""
+    kind, _, rest = item.key.partition(":")
+    doc = rest.split(":")[-1] if kind == "swap" else rest.split(":")[0]
+    return (
+        inputs.policies[doc]["category"]
+        if kind == "cell"
+        else inputs.products[doc].department
+    )
+
+
+def author_sample_n(
+    inputs: Inputs, layer: dict[str, dict], n: int
+) -> tuple[list[AuthorItem], dict]:
+    """Condition 6's read: n rows, the same number from each department, plus one more from the first
+    `n % departments` departments in `h("read-n", department)` order. A department's rows are its
+    first ones in `h("author-read", key)` order. The sheet lists departments in name order."""
+    candidates = author_candidates(inputs, layer)
+    by_dept: dict[str, list[AuthorItem]] = defaultdict(list)
+    for t in AUTHOR_READ_TYPES:
+        for item in candidates[t]:
+            by_dept[item_department(inputs, item)].append(item)
+    depts = sorted(by_dept)
+    base, extra = divmod(n, len(depts))
+    bumped = set(sorted(depts, key=lambda d: h("read-n", d))[:extra])
+    sample: list[AuthorItem] = []
+    for d in depts:
+        want = base + (d in bumped)
+        group = sorted(by_dept[d], key=lambda item: h("author-read", item.key))
+        if len(group) < want:
+            raise WorkloadStop(
+                f"author read: only {len(group)} kept rows in {d} for {want} asked"
+            )
+        sample += group[:want]
+    return sample, {t: len(candidates[t]) for t in AUTHOR_READ_TYPES}
+
+
+def author_sample(
+    inputs: Inputs, layer: dict[str, dict], n: int | None = None
+) -> tuple[list[AuthorItem], dict]:
     """Per read type, the AUTHOR_READ_PER_TYPE rows first in `h("author-read", key)` order; the
-    sheet lists the types in AUTHOR_READ_TYPES order. Also returns the population per type."""
+    sheet lists the types in AUTHOR_READ_TYPES order. Also returns the population per type. Given
+    `n`, the read is `author_sample_n`'s instead (v2, condition 6)."""
+    if n is not None:
+        return author_sample_n(inputs, layer, n)
     candidates = author_candidates(inputs, layer)
     sample: list[AuthorItem] = []
     for t in AUTHOR_READ_TYPES:
         group = sorted(candidates[t], key=lambda item: h("author-read", item.key))
         if len(group) < AUTHOR_READ_PER_TYPE:
-            raise WorkloadStop(f"author read: only {len(group)} kept {t} rows for a sample of "
-                               f"{AUTHOR_READ_PER_TYPE}")
+            raise WorkloadStop(
+                f"author read: only {len(group)} kept {t} rows for a sample of "
+                f"{AUTHOR_READ_PER_TYPE}"
+            )
         sample += group[:AUTHOR_READ_PER_TYPE]
     return sample, {t: len(candidates[t]) for t in AUTHOR_READ_TYPES}
 
 
-def write_author_sheet(sample: list[AuthorItem], path: Path, force: bool = False) -> None:
+def write_author_sheet(
+    sample: list[AuthorItem], path: Path, force: bool = False
+) -> None:
     """A CSV for the author to mark `rule_ok` and `shopper` yes or no. It never overwrites marks
     unless forced."""
     if path.is_file() and not force:
         with path.open(encoding="utf-8", newline="") as f:
-            marked = [r["item"] for r in csv.DictReader(f)
-                      if any((r.get(m) or "").strip() for m in AUTHOR_MARKS)]
+            marked = [
+                r["item"]
+                for r in csv.DictReader(f)
+                if any((r.get(m) or "").strip() for m in AUTHOR_MARKS)
+            ]
         if marked:
-            raise WorkloadStop(f"{path} already has {len(marked)} marked row(s); score it, move "
-                               f"it away, or pass FORCE=1 (the marks would be lost)")
+            raise WorkloadStop(
+                f"{path} already has {len(marked)} marked row(s); score it, move "
+                f"it away, or pass FORCE=1 (the marks would be lost)"
+            )
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(AUTHOR_COLUMNS)
         for n, item in enumerate(sample, start=1):
-            writer.writerow([n, item.key, item.type, item.rule, item.question,
-                             item.compare_question, item.compare_answer, item.answer,
-                             item.evidence, "", "", ""])
+            writer.writerow(
+                [
+                    n,
+                    item.key,
+                    item.type,
+                    item.rule,
+                    item.question,
+                    item.compare_question,
+                    item.compare_answer,
+                    item.answer,
+                    item.evidence,
+                    "",
+                    "",
+                    "",
+                ]
+            )
 
 
-def author_report(sample: list[AuthorItem], sizes: dict, path: Path) -> tuple[str, bool]:
+def author_report(
+    sample: list[AuthorItem], sizes: dict, path: Path, gated: bool = True
+) -> tuple[str, bool]:
     """Counts only (no question, key or note). True when the stop rule fires: AUTHOR_READ_STOP or
-    more rows marked `rule_ok: no`. `shopper: no` is counted and reported, not part of the rule."""
+    more rows marked `rule_ok: no`. `shopper: no` is counted and reported, not part of the rule.
+    Not `gated` (v2's read, condition 6): the breaks are reported and never stop anything."""
     with path.open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     if [(r["key"], r["type"]) for r in rows] != [(i.key, i.type) for i in sample]:
-        raise WorkloadStop("the sheet's rows are not the author-read sample; regenerate it")
-    unmarked = [r["item"] for r in rows
-                if any(r[m].strip().lower() not in ("yes", "no") for m in AUTHOR_MARKS)]
+        raise WorkloadStop(
+            "the sheet's rows are not the author-read sample; regenerate it"
+        )
+    unmarked = [
+        r["item"]
+        for r in rows
+        if any(r[m].strip().lower() not in ("yes", "no") for m in AUTHOR_MARKS)
+    ]
     if unmarked:
-        raise WorkloadStop(f"rows {', '.join(unmarked)} need yes or no in rule_ok and shopper")
+        raise WorkloadStop(
+            f"rows {', '.join(unmarked)} need yes or no in rule_ok and shopper"
+        )
     counts = {t: Counter() for t in AUTHOR_READ_TYPES}
     for r in rows:
         c = counts[r["type"]]
@@ -2479,32 +3703,659 @@ def author_report(sample: list[AuthorItem], sizes: dict, path: Path) -> tuple[st
         c["broken"] += r["rule_ok"].strip().lower() == "no"
         c["not shopper"] += r["shopper"].strip().lower() == "no"
     total = sum(counts.values(), Counter())
-    stop = total["broken"] >= AUTHOR_READ_STOP
-    verdict = (f"**STOP**: {total['broken']} rows break their rule (≥ {AUTHOR_READ_STOP}). A rule "
-               f"change is recorded in approvals.md and the experiment phase is approved again."
-               if stop else
-               f"continue: {total['broken']} rows break their rule (< {AUTHOR_READ_STOP}).")
-    sample_line = (f"Sample: per type, the first {AUTHOR_READ_PER_TYPE} kept rows in "
-                   f"`sha256(SEED:author-read:<key>)` order, from the rows the build keeps.")
+    stop = gated and total["broken"] >= AUTHOR_READ_STOP
+    verdict = (
+        f"**STOP**: {total['broken']} rows break their rule (≥ {AUTHOR_READ_STOP}). A rule "
+        f"change is recorded in approvals.md and the experiment phase is approved again."
+        if stop
+        else f"continue: {total['broken']} rows break their rule (< {AUTHOR_READ_STOP})."
+    )
+    sample_line = (
+        f"Sample: per type, the first {AUTHOR_READ_PER_TYPE} kept rows in "
+        f"`sha256(SEED:author-read:<key>)` order, from the rows the build keeps."
+    )
     table = [(t, sizes[t], counts[t]) for t in AUTHOR_READ_TYPES]
     table.append(("**all**", sum(sizes.values()), total))
-    rule_line = (f"Stop rule (fixed in plan step 10): {AUTHOR_READ_STOP} or more rows breaking "
-                 f"their rule. Verdict: {verdict}")
+    rule_line = (
+        f"Stop rule (fixed in plan step 10): {AUTHOR_READ_STOP} or more rows breaking "
+        f"their rule. Verdict: {verdict}"
+    )
+    title = "# The author's read (plan step 10, review M6 d)"
+    written = "Written by `make workload-author-score` from the marked sheet (gitignored); counts only."
+    if not gated:
+        title = f"# The read of {len(sample)} rows (done condition 6)"
+        written = (
+            "Written by `make workload-author-score` from the marked sheet (gitignored); counts only. "
+            "A Claude agent with no build context marked it, so it is **not an independent check**. "
+            "The breaks are reported, never gated."
+        )
+        sample_line = (
+            "Sample: the same number of kept rows from each department (one more from the first few "
+            "departments in hash order when the count does not divide), each department's rows first "
+            "in `sha256(SEED:author-read:<key>)` order."
+        )
+        rule_line = f"Rows breaking their rule: {total['broken']} of {total['read']}. Reported, not gated."
     lines = [
-        "# The author's read (plan step 10, review M6 d)",
+        title,
         "",
-        "Written by `make workload-author-score` from the marked sheet (gitignored); counts only.",
+        written,
         sample_line,
         "",
         "| Type | Kept rows | Read | Rule broken | Not a shopper's question |",
         "| :--- | ---: | ---: | ---: | ---: |",
-        *[f"| {t} | {n} | {c['read']} | {c['broken']} | {c['not shopper']} |" for t, n, c in table],
+        *[
+            f"| {t} | {n} | {c['read']} | {c['broken']} | {c['not shopper']} |"
+            for t, n, c in table
+        ],
         "",
         rule_line,
         "",
         "Notes stay on the sheet: they may quote PQA text.",
     ]
     return "\n".join(lines) + "\n", stop
+
+
+# =================================================================================================
+# v2: the pinned split, the layout, the floors (design 3.6; plan steps 5.1, 5.3 and 5.10)
+# =================================================================================================
+def read_v1_workload(whole: Path, manifest: Path) -> list[dict]:
+    """v1's whole workload file, pinned: its sha256 must equal the one tracked in v1's manifest, so a
+    changed or rebuilt file stops the run (design 3.6, "The split")."""
+    if not whole.is_file():
+        raise WorkloadStop(f"{whole} does not exist; v2's split is pinned to v1's")
+    want = json.loads(manifest.read_text())["outputs"].get(whole.name)
+    if sha256_file(whole) != want:
+        raise WorkloadStop(
+            f"{whole.name} differs from {manifest.name}: v1's split map is not pinned"
+        )
+    return json.loads(whole.read_text())
+
+
+def load_v1_split_map(whole: Path, manifest: Path) -> dict[str, str]:
+    """unit -> split, from v1's workload file. A unit in two splits stops the run."""
+    out: dict[str, str] = {}
+    for r in read_v1_workload(whole, manifest):
+        if out.setdefault(r["split_unit"], r["split"]) != r["split"]:
+            raise WorkloadStop(f"v1 unit {r['split_unit']} is in two splits")
+    return out
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where one dataset version reads and writes. v1's is the module constants, read when asked, so
+    a test that points one of them elsewhere still moves v1's command."""
+
+    version: str
+    rules: Path
+    work_dir: Path
+    vectors: Path
+    data_dir: Path
+    manifest_name: str
+    batches: Path
+    build_report: Path
+    labels_report: Path
+    author_sheet: Path
+    author_report: Path
+    stage: str
+    build_title: str
+
+    def author_report_path(self, n: int | None) -> Path:
+        """v1's report is one file; a read of n rows (v2) is `read-<n>.md` beside it."""
+        return (
+            self.author_report
+            if n is None
+            else self.author_report.with_name(f"read-{n}.md")
+        )
+
+
+def layout_for(dataset: str, prof: dataset_profile.Profile) -> Layout:
+    if dataset == "v1":
+        return Layout(
+            "v1",
+            RULES_PATH,
+            WORK_DIR,
+            VECTORS_PATH,
+            DATA_DIR,
+            MANIFEST_NAME,
+            BATCHES_PATH,
+            BUILD_REPORT_PATH,
+            LABELS_REPORT_PATH,
+            AUTHOR_SHEET_PATH,
+            AUTHOR_REPORT_PATH,
+            "3.4-workload",
+            "# Build report — item 3.4 (written by `make workload-build`)",
+        )
+    evidence = dataset_profile.V2_TRAIL / "evidence"
+    work = prof.draft_dir / "workload"
+    return Layout(
+        dataset,
+        prof.rules,
+        work,
+        work / "vectors.json",
+        prof.workload_manifest.parent,
+        prof.workload_manifest.name,
+        evidence / "batches.md",
+        evidence / "build.md",
+        evidence / "labels.md",
+        work / "author-read.csv",
+        evidence / "read-60.md",
+        "6.0b-workload",
+        "# Build report — item 6.0b (written by `make workload-build`)",
+    )
+
+
+def split_counts(records: list[dict]) -> dict[str, Counter]:
+    counts: dict[str, Counter] = {s: Counter() for s in SPLITS}
+    for r in records:
+        counts[r["split"]][r["stratum"]] += 1
+    return counts
+
+
+def real_wording_share(
+    records: list[dict], split: str | None = None
+) -> tuple[int, int]:
+    """(queries with a real PQA wording, all) among the policy-lane A and C queries: condition 5.
+    Given `split`, only that split's."""
+    lane = [
+        r
+        for r in records
+        if r["doc_ids"][0].startswith("policy-")
+        and r["stratum"] in ("A", "C")
+        and (split is None or r["split"] == split)
+    ]
+    return sum(r["origin"] in ("pqa", "pqa-template") for r in lane), len(lane)
+
+
+def real_share_holds(real: float, lane: float) -> bool:
+    """Condition 5: the whole workload holds at least v1's own share (57 of 171), compared exactly."""
+    return lane > 0 and real * REAL_WORDING_V1[1] >= REAL_WORDING_V1[0] * lane
+
+
+def classify_v1(rec: dict) -> str:
+    """One v1 query's kind, from its id: what the dry count's per-product rates are counted over."""
+    q = rec["qa_id"]
+    if rec["doc_ids"][0].startswith("policy-"):
+        return "cell"
+    if q.endswith("-d"):
+        return "d"
+    if "-x-" in q:
+        return "swap-same" if rec["probe_kind"] == "name-swap-same" else "swap"
+    if q.endswith("-look"):
+        return "look"
+    if q.endswith("-natural"):
+        return "natural" if rec["role"] == "natural" else "natural-probe"
+    if q.endswith("-u-seed"):
+        return "u-seed"
+    if "-u-para-" in q:
+        return "u-para"
+    if q.endswith("-seed"):
+        return "seed"
+    if "-para-close" in q:
+        return "close"
+    if "-para-far" in q:
+        return "far"
+    return "other"
+
+
+def bcross_reach(records: list[dict], vectors: dict[str, dict]) -> dict[str, int]:
+    """B-cross probes per split whose cosine with their partner (the `pair_of` query) is at least 0.85."""
+    by_id = {r["qa_id"]: r for r in records}
+    out = {s: 0 for s in SPLITS}
+    for r in records:
+        target = by_id.get(r["pair_of"]) if r["stratum"] == "B-cross" else None
+        if target is None:
+            continue
+        sim = corpus_gate.cosine(
+            vectors[r["qa_id"]]["vector"], vectors[target["qa_id"]]["vector"]
+        )
+        out[r["split"]] += sim >= corpus_gate.SIM_FLOOR
+    return out
+
+
+def bcross_corpus_max(inputs: Inputs, records: list[dict]) -> dict[str, int]:
+    """The most B-cross probes at that reach the corpus can hold, per split: the ordered same-leaf pairs
+    (A, B) at title cosine >= 0.85 where A has a kept spec seed (a usable question), counted in B's
+    split. The title cosine is R12's, the token one."""
+    has_seed = {r["product_id"] for r in records if classify_v1(r) == "seed"}
+    split_of: dict[str, str] = {}
+    for r in records:
+        if r["doc_ids"][0] in inputs.products and r["split_unit"].startswith(
+            "u-product-"
+        ):
+            split_of[r["doc_ids"][0]] = r["split"]
+    out = {s: 0 for s in SPLITS}
+    for a in sorted(has_seed & set(inputs.products)):
+        for b, p in inputs.products.items():
+            if (
+                b != a
+                and b in split_of
+                and p.leaf == inputs.products[a].leaf
+                and title_cosine(inputs, a, b) >= corpus_gate.SIM_FLOOR
+            ):
+                out[split_of[b]] += 1
+    return out
+
+
+def floors_report(
+    records: list[dict], vectors: dict[str, dict] | None, corpus_max: dict[str, int]
+) -> tuple[list[str], list[str]]:
+    """Done condition 5's floors on a built workload: (report lines, failures)."""
+    counts = split_counts(records)
+    fails: list[str] = []
+    lines = ["# floors of done condition 5, on the built workload", ""]
+    for s in SPLITS:
+        cells = []
+        for stratum, floor in FLOORS.items():
+            n = counts[s][stratum]
+            cells.append(f"{stratum} {n} (floor {floor})")
+            if n < floor:
+                fails.append(f"{s} {stratum}: {n} is below the floor {floor}")
+        lines.append(f"{s}: {sum(counts[s].values())} queries · " + " · ".join(cells))
+    lo, hi = TOTAL_RANGE
+    lines.append(f"total: {len(records)} queries (range {lo} - {hi})")
+    if not lo <= len(records) <= hi:
+        fails.append(f"total: {len(records)} is outside {lo} - {hi}")
+    no_product = sum(1 for r in records if not r["product_id"])
+    lines.append(f"queries without a product_id: {no_product}")
+    if no_product:
+        fails.append(f"{no_product} queries have no product_id")
+    if vectors is None:
+        lines.append("B-cross reach: not computed (no vectors)")
+        fails.append("B-cross reach: no vectors")
+    else:
+        reach = bcross_reach(records, vectors)
+        for s in SPLITS:
+            need = min(BCROSS_REACH_MIN, corpus_max[s])
+            lines.append(
+                f"B-cross at cosine >= {corpus_gate.SIM_FLOOR} with their partner, {s}: "
+                f"{reach[s]} (need {BCROSS_REACH_MIN}, or every one of the corpus's "
+                f"{corpus_max[s]} same-leaf pairs at title cosine >= {corpus_gate.SIM_FLOOR})"
+            )
+            if reach[s] < need:
+                fails.append(f"{s} B-cross reach: {reach[s]} is below {need}")
+    real, lane = real_wording_share(records)
+    share = real / lane if lane else 0.0
+    v1_real, v1_lane = REAL_WORDING_V1
+    for s in SPLITS:
+        r_s, l_s = real_wording_share(records, s)
+        lines.append(
+            f"policy A and C queries with real PQA wording, {s}: {r_s} of {l_s}"
+            f" = {r_s / l_s if l_s else 0.0:.3f} (printed, not gated)"
+        )
+    lines.append(
+        f"policy A and C queries with real PQA wording, whole workload: {real} of {lane} = "
+        f"{share:.3f} (floor: v1's {v1_real} of {v1_lane} = {v1_real / v1_lane:.3f})"
+    )
+    if not real_share_holds(real, lane):
+        fails.append(
+            f"real-wording share {share:.3f} is below v1's {v1_real} of {v1_lane} = "
+            f"{v1_real / v1_lane:.3f}"
+        )
+    lines += ["", "FAIL: " + "; ".join(fails) if fails else "all floors hold"]
+    return lines, fails
+
+
+# The rates that follow how many seeds a product yields; the dry count scales them to show how much
+# room the total has.
+SEED_RATES = frozenset(
+    {
+        "seeds_per_product",
+        "look_per_product",
+        "natural_a_per_product",
+        "natural_b_per_product",
+        "unanswerable_per_product",
+    }
+)
+
+
+def v1_rates(
+    inputs: Inputs, layer: dict[str, dict], v1_records: list[dict]
+) -> dict[str, float]:
+    """What v1 measured, per v1 product, for the dry count (design: the projection reads v1's queries)."""
+    n = sum(1 for p in inputs.products.values() if p.department in V1_DEPARTMENTS)
+    kinds = Counter(classify_v1(r) for r in v1_records)
+    far_c = sum(
+        1 for r in v1_records if classify_v1(r) == "far" and r["stratum"] == "C"
+    )
+    tries = [
+        r
+        for r in rows_of(layer, "swap")
+        if inputs.products[r["from"]].department in V1_DEPARTMENTS
+    ]
+    cells = [r for r in v1_records if classify_v1(r) == "cell" and not r["pair_of"]]
+    return {
+        "products": n,
+        "seeds_per_product": kinds["seed"] / n,
+        "close_per_seed": kinds["close"] / kinds["seed"],
+        "far_per_seed": kinds["far"] / kinds["seed"],
+        "far_c_share": far_c / kinds["far"],
+        "look_per_product": kinds["look"] / n,
+        "natural_a_per_product": kinds["natural"] / n,
+        "natural_b_per_product": kinds["natural-probe"] / n,
+        "unanswerable_per_product": (kinds["u-seed"] + kinds["u-para"]) / n,
+        "swap_different_per_try": kinds["swap"] / len(tries) if tries else 0.0,
+        "cell_a_share": sum(r["stratum"] == "A" for r in cells) / len(cells),
+        "label_targets_per_product": sum(
+            1
+            for p in label_targets(inputs)
+            if inputs.products[p.doc_id].department in V1_DEPARTMENTS
+        )
+        / n,
+    }
+
+
+def project_new(
+    inputs: Inputs,
+    layer: dict[str, dict],
+    rates: dict[str, float],
+    split_map: dict[str, str],
+) -> tuple[dict[str, Counter], dict]:
+    """Expected queries of the new departments by split and stratum, with v1's per-product rates, the
+    exact open D and policy-cell tasks, and R12's quota and partners tried. The new units are put in a
+    split by the build's own rule (`assign_split`, over stubs of their projected sizes)."""
+    unit_of = unit_of_products(inputs)
+    exp: dict[str, Counter] = defaultdict(Counter)
+    unit_dept: dict[str, str] = {}
+    new = sorted(d for d, p in inputs.products.items() if v2_new(inputs, p.department))
+    d_of = d_assignments(inputs, layer)
+    d2_of = d2_assignments(inputs, layer)
+    s_p = rates["seeds_per_product"]
+    far = rates["far_per_seed"] * V2_FAR_PARAPHRASES_PER_SEED
+    for d in new:
+        u = unit_of[d]
+        unit_dept[u] = inputs.products[d].department
+        e = exp[u]
+        e["A"] += (
+            s_p * (1 + rates["close_per_seed"] + far * (1 - rates["far_c_share"]))
+            + rates["natural_a_per_product"]
+            + rates["unanswerable_per_product"]
+        )
+        e["C"] += s_p * far * rates["far_c_share"]
+        e["B-within"] += rates["look_per_product"] + rates["natural_b_per_product"]
+        e["D"] += (d in d_of) + (d in d2_of)
+    ordinary_new: list[Cell] = []
+    hits: Counter = Counter()
+    total: Counter = Counter()
+    for cell in plan_cells(inputs, layer):
+        doc = inputs.policies[cell.doc_id]
+        u = policy_unit(doc, cell.shape)
+        is_new = v2_new(inputs, doc["category"])
+        if is_new:
+            unit_dept[u] = doc["category"]
+            if cell.pair_cell:
+                exp[u]["B-within"] += len(cell.products)
+            else:
+                a = rates["cell_a_share"]
+                exp[u]["A"] += len(cell.products) * a
+                exp[u]["C"] += len(cell.products) * (1 - a)
+        if not cell.pair_cell and not cell.twin_group:
+            if is_new:
+                ordinary_new.append(cell)
+            else:
+                total[cell.shape] += 1
+                hits[cell.shape] += bool(cell_sources(inputs, layer, cell))
+    overall = sum(hits.values()) / max(1, sum(total.values()))
+    real_by_unit: Counter = (
+        Counter()
+    )  # expected real-wording queries of the new ordinary cells, by unit
+    lane_by_unit: Counter = Counter()
+    for c in ordinary_new:
+        u = policy_unit(inputs.policies[c.doc_id], c.shape)
+        rate = hits[c.shape] / total[c.shape] if total[c.shape] else overall
+        real_by_unit[u] += len(c.products) * rate
+        lane_by_unit[u] += len(c.products)
+    real_new = sum(real_by_unit.values())
+    by_leaf: dict[str, list[str]] = defaultdict(list)
+    for d in new:
+        by_leaf[inputs.products[d].leaf].append(d)
+    p_try = rates["swap_different_per_try"]
+    pairs = bcross = 0.0
+    for leaf, prods in sorted(by_leaf.items()):
+        n_pairs = min(R12_PAIRS_PER_LEAF, len(prods) * s_p)
+        got = n_pairs * (1 - (1 - p_try) ** R12_PARTNERS)
+        pairs, bcross = pairs + n_pairs, bcross + got
+        for d in prods:
+            exp[unit_of[d]]["B-cross"] += got / len(prods)
+
+    stubs = []
+    for u, e in exp.items():
+        policy = not u.startswith("u-product-")
+        for i in range(max(1, round(sum(e.values())))):
+            stubs.append(
+                Record(
+                    f"stub-{u}-{i}",
+                    "",
+                    ("policy-stub" if policy else u[2:],),
+                    None,
+                    "c",
+                    u,
+                    "seed",
+                    "claude",
+                    True,
+                    None,
+                    unit_dept[u],
+                )
+            )
+    plan = inputs.v2
+    inputs.v2 = V2Plan(split_map)
+    try:
+        split_of = assign_split(stubs, inputs)
+    finally:
+        inputs.v2 = plan
+    by_split: dict[str, Counter] = {s: Counter() for s in SPLITS}
+    for u, e in exp.items():
+        by_split[split_of[u]].update(e)
+    real_by_split = {
+        s: sum(v for u, v in real_by_unit.items() if split_of[u] == s) for s in SPLITS
+    }
+    lane_by_split = {
+        s: sum(v for u, v in lane_by_unit.items() if split_of[u] == s) for s in SPLITS
+    }
+    new_set = set(new)
+    info = {
+        "new_products": len(new),
+        "r12_pairs": pairs,
+        "r12_probes": bcross,
+        "ordinary_new_cells": len(ordinary_new),
+        "ordinary_new_queries": sum(len(c.products) for c in ordinary_new),
+        "real_new_queries": real_new,
+        "v1_cell_source_rate": overall,
+        "real_by_split": real_by_split,
+        "lane_by_split": lane_by_split,
+        "d_new": sum(1 for d in d_of if d in new_set) + len(d2_of),
+    }
+    return by_split, info
+
+
+def dry_floors(
+    inputs: Inputs,
+    layer: dict[str, dict],
+    v1_records: list[dict],
+    split_map: dict[str, str],
+) -> tuple[list[str], list[str]]:
+    """Plan step 5.3: the per-split strata the build would give, from v1's queries (kept as they are)
+    plus a projection of the new ones. A projection, not a measurement: it assumes the new departments
+    yield per product as v1's four did."""
+    rates = v1_rates(inputs, layer, v1_records)
+    proj, info = project_new(inputs, layer, rates, split_map)
+    v1 = split_counts(v1_records)
+    want = {
+        u
+        for d, u in unit_of_products(inputs).items()
+        if inputs.products[d].department in V1_DEPARTMENTS
+    }
+    want |= {
+        policy_unit(inputs.policies[c.doc_id], c.shape)
+        for c in plan_cells(inputs, layer)
+        if inputs.policies[c.doc_id]["category"] in V1_DEPARTMENTS
+    }
+    missing = sorted(want - set(split_map))
+    fails: list[str] = []
+    lines = [
+        "# dry count: the per-split strata of v2, projected (plan step 5.3). `citable: no`.",
+        "",
+        "A projection, not a measurement. v1's 1,274 queries are kept as they are. The new departments'",
+        "queries are projected with what v1 measured per product (rates below), the open D and policy-cell",
+        "tasks exactly, and R12's quota and partners; each new unit gets its split from the build's own rule,",
+        "continuing from v1's. The assumption that settles it: the new departments yield per product as",
+        "v1's four did. The real build is the check (`floors`, plan step 5.10).",
+        "",
+        "## Constants",
+        (
+            f"V2_FAR_PARAPHRASES_PER_SEED {V2_FAR_PARAPHRASES_PER_SEED} · V2_D_PRODUCT_STRIDE "
+            f"{V2_D_PRODUCT_STRIDE} · V2_D_PER_PRODUCT {V2_D_PER_PRODUCT} · R12_PARTNERS "
+            f"{R12_PARTNERS} · R12_PAIRS_PER_LEAF {R12_PAIRS_PER_LEAF}"
+        ),
+        "",
+        "## v1's rates, per v1 product (152 products, 1,274 queries)",
+        ", ".join(f"{k} {v:.3f}" for k, v in rates.items()),
+        "",
+        f"## Pinned split: {len(want) - len(missing)} of {len(want)} v1 units are in v1's map",
+    ]
+    if missing:
+        fails.append(f"{len(missing)} v1 unit(s) are not in v1's split map")
+        lines.append("missing: " + ", ".join(missing[:10]))
+    new_labels = sum(
+        1
+        for p in label_targets(inputs)
+        if v2_new(inputs, inputs.products[p.doc_id].department)
+    )
+    lines += [
+        (
+            f"New products: {info['new_products']}; label targets per product, v1 "
+            f"{rates['label_targets_per_product']:.2f} against new "
+            f"{new_labels / max(1, info['new_products']):.2f} (a sign of how much the pool offers, "
+            "not a yield)."
+        ),
+        "",
+        "## Per split: v1 + new (projected) = total, against the floor and the floor + 10 %",
+    ]
+    for s in SPLITS:
+        for stratum, floor in FLOORS.items():
+            a, b = v1[s][stratum], proj[s][stratum]
+            tot = a + b
+            verdict = (
+                "ok"
+                if tot >= floor * DRY_MARGIN
+                else ("BELOW THE 10 % MARGIN" if tot >= floor else "BELOW THE FLOOR")
+            )
+            if tot < floor * DRY_MARGIN:
+                fails.append(f"{s} {stratum}: {tot:.0f} against {floor} x {DRY_MARGIN}")
+            lines.append(
+                f"{s:<10} {stratum:<9} {a:>4} + {b:>6.1f} = {tot:>6.1f}   floor {floor:>3}"
+                f"   x{DRY_MARGIN} = {floor * DRY_MARGIN:>5.0f}   {verdict}"
+            )
+    whole = sum(sum(v1[s].values()) + sum(proj[s].values()) for s in SPLITS)
+    lo, hi = TOTAL_RANGE
+    lines += [
+        "",
+        (
+            f"## Total: {sum(sum(v1[s].values()) for s in SPLITS)} v1 + "
+            f"{sum(sum(proj[s].values()) for s in SPLITS):.0f} new = {whole:.0f} (range {lo} - {hi})"
+        ),
+    ]
+    for s in SPLITS:
+        lines.append(
+            f"{s}: {sum(v1[s].values())} + {sum(proj[s].values()):.0f} = "
+            f"{sum(v1[s].values()) + sum(proj[s].values()):.0f}"
+        )
+    if not lo <= whole <= hi:
+        fails.append(f"total {whole:.0f} is outside {lo} - {hi}")
+    lines += [
+        "",
+        (
+            "## If the new departments yield less per product than v1's four (the seed-based rates "
+            "scaled; the count is not changed)"
+        ),
+    ]
+    v1_total = sum(sum(v1[s].values()) for s in SPLITS)
+    for scale in (0.9, 0.8, 0.7):
+        scaled = {k: v * scale if k in SEED_RATES else v for k, v in rates.items()}
+        low, _ = project_new(inputs, layer, scaled, split_map)
+        lines.append(
+            f"x{scale}: total {v1_total + sum(sum(low[s].values()) for s in SPLITS):.0f}, lowest "
+            f"B-cross {min(v1[s]['B-cross'] + low[s]['B-cross'] for s in SPLITS):.1f} "
+            f"(floor {FLOORS['B-cross']}, x{DRY_MARGIN} = {FLOORS['B-cross'] * DRY_MARGIN:.0f})"
+        )
+    lines += [
+        "",
+        (
+            f"## R12: {info['r12_pairs']:.0f} seed pairs, {R12_PARTNERS} partners each, v1's chance "
+            f"that a try answers with a different value {rates['swap_different_per_try']:.3f} -> "
+            f"{info['r12_probes']:.0f} B-cross probes. B-cross reach (cosine >= 0.85) is not "
+            "projected: it needs vectors."
+        ),
+        (
+            f"## D: {info['d_new']} new D questions (every {V2_D_PRODUCT_STRIDE} eligible new "
+            f"product, {V2_D_PER_PRODUCT} each)."
+        ),
+    ]
+    v1_real, v1_lane = real_wording_share(v1_records)
+    lane = v1_lane + info["ordinary_new_queries"]
+    real = v1_real + info["real_new_queries"]
+    share = real / lane
+    floor_real, floor_lane = REAL_WORDING_V1
+    lines += [
+        (
+            f"## R11, real wording among the policy A and C queries: v1 {v1_real} of {v1_lane}; "
+            f"{info['ordinary_new_cells']} new ordinary cells ({info['ordinary_new_queries']} "
+            f"queries); v1's measured share of ordinary cells with a fitting real question "
+            f"{info['v1_cell_source_rate']:.3f} (by shape, under v2's condition rule) -> "
+            f"{info['real_new_queries']:.0f} real new queries; projected share of the whole "
+            f"workload {real:.0f} of {lane} = {share:.3f}, against the floor, v1's own "
+            f"{floor_real} of {floor_lane} = {floor_real / floor_lane:.3f}. An upper-bound style "
+            "estimate: it counts a cell as real when the pool offers a fitting question, and no R12 "
+            "or R13 constant moves it."
+        ),
+    ]
+    for s in SPLITS:
+        r_s, l_s = real_wording_share(v1_records, s)
+        r_s, l_s = r_s + info["real_by_split"][s], l_s + info["lane_by_split"][s]
+        lines.append(
+            f"{s}: {r_s:.0f} of {l_s:.0f} = {r_s / l_s if l_s else 0.0:.3f} (printed, not gated)"
+        )
+    if not real_share_holds(real, lane):
+        fails.append(
+            f"projected real-wording share {share:.3f} is below v1's "
+            f"{floor_real} of {floor_lane} = {floor_real / floor_lane:.3f}"
+        )
+    lines += [
+        "",
+        "FAIL: " + "; ".join(fails)
+        if fails
+        else "every projected floor clears its margin",
+    ]
+    return lines, fails
+
+
+def run_floors(
+    args: argparse.Namespace,
+    inputs: Inputs,
+    layer: dict[str, dict],
+    layout: Layout,
+    prof: dataset_profile.Profile,
+) -> int:
+    """`floors` (exit 0 when every floor holds, 1 when one fails, 2 on a stop); `--dry` projects."""
+    v1_manifest = DATA_DIR / MANIFEST_NAME
+    if args.dry:
+        v1_records = read_v1_workload(prof.v1_split_map, v1_manifest)
+        lines, fails = dry_floors(
+            inputs, layer, v1_records, load_v1_split_map(prof.v1_split_map, v1_manifest)
+        )
+    else:
+        whole = args.whole or layout.data_dir / f"workload-{layout.version}.json"
+        if not whole.is_file():
+            raise WorkloadStop(f"{whole} does not exist; run make workload-build first")
+        records = json.loads(whole.read_text())
+        vectors_path = args.vectors or layout.vectors
+        vectors = (
+            json.loads(vectors_path.read_text()) if vectors_path.is_file() else None
+        )
+        lines, fails = floors_report(
+            records, vectors, bcross_corpus_max(inputs, records)
+        )
+    print("\n".join(lines))
+    return 1 if fails else 0
 
 
 # =================================================================================================
@@ -2516,18 +4367,30 @@ def rules_sha256_committed(rules_path: Path = RULES_PATH) -> str:
         raise WorkloadStop(f"{rules_path} does not exist")
     rel = rules_path.relative_to(REPO_ROOT)
     git = ["git", "-C", str(REPO_ROOT)]
-    tracked = subprocess.run([*git, "ls-files", "--error-unmatch", str(rel)],
-                             capture_output=True, check=False)
-    clean = subprocess.run([*git, "diff", "--quiet", "HEAD", "--", str(rel)],
-                           capture_output=True, check=False)
+    tracked = subprocess.run(
+        [*git, "ls-files", "--error-unmatch", str(rel)],
+        capture_output=True,
+        check=False,
+    )
+    clean = subprocess.run(
+        [*git, "diff", "--quiet", "HEAD", "--", str(rel)],
+        capture_output=True,
+        check=False,
+    )
     if tracked.returncode or clean.returncode:
-        raise WorkloadStop(f"{rel} is not committed as it stands; commit the rules first (W18)")
+        raise WorkloadStop(
+            f"{rel} is not committed as it stands; commit the rules first (W18)"
+        )
     return hashlib.sha256(rules_path.read_bytes()).hexdigest()
 
 
-def read_inputs(selection: Path, draft_dir: Path, policy_dir: Path) -> Inputs:
+def read_inputs(
+    selection: Path, draft_dir: Path, policy_dir: Path, v2: V2Plan | None = None
+) -> Inputs:
     try:
-        return load_inputs(select_pqa.iter_selection(selection, draft_dir), policy_dir)
+        return load_inputs(
+            select_pqa.iter_selection(selection, draft_dir), policy_dir, v2
+        )
     except select_pqa.SelectionMismatch as e:
         raise WorkloadStop(f"the 3.2 drafts do not match their manifest: {e}") from e
 
@@ -2536,8 +4399,13 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def inputs_digest(selection: Path, policy_dir: Path, layer_path: Path, vectors_path: Path,
-                  rules_sha: str) -> dict:
+def inputs_digest(
+    selection: Path,
+    policy_dir: Path,
+    layer_path: Path,
+    vectors_path: Path,
+    rules_sha: str,
+) -> dict:
     policies = sorted((p.name, sha256_file(p)) for p in policy_dir.glob("*.json"))
     return {
         "selection_sha256": sha256_file(selection),
@@ -2552,9 +4420,17 @@ MEMORY_RED = 4  # kern.memorystatus_vm_pressure_level: critical
 
 
 def memory_level() -> int | None:
-    out = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
-                         capture_output=True, text=True, check=False)
-    return int(out.stdout) if out.returncode == 0 and out.stdout.strip().isdigit() else None
+    out = subprocess.run(
+        ["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return (
+        int(out.stdout)
+        if out.returncode == 0 and out.stdout.strip().isdigit()
+        else None
+    )
 
 
 def status_lines(inputs: Inputs, layer: dict[str, dict]) -> Iterator[str]:
@@ -2569,18 +4445,69 @@ def status_lines(inputs: Inputs, layer: dict[str, dict]) -> Iterator[str]:
         yield f"{round_:<6} {parts}"
 
 
+def inputs_digest_for(
+    layout: Layout,
+    prof: dataset_profile.Profile,
+    selection: Path,
+    policy_dir: Path,
+    layer_path: Path,
+    rules_sha: str,
+) -> dict:
+    digest = inputs_digest(selection, policy_dir, layer_path, layout.vectors, rules_sha)
+    if layout.version == "v2":
+        digest["v1_split_map_sha256"] = sha256_file(
+            prof.v1_split_map
+        )  # the file the split is pinned to
+    return digest
+
+
+BATCHES_HEADER = """# Model-layer batches — item 6.0b (v2)
+
+One line per imported rows file, written by `make workload-import`. Hashes and counts only: no question
+text and no asin. The rows themselves are in `data/v2-draft/workload/model-layer.jsonl` (gitignored),
+each stamped with its batch (the first 16 characters of the file's sha256), the model id and the first
+16 characters of `rules-v2.md`'s sha256.
+
+| Imported (UTC) | Rows file | sha256 (16) | Model | rules.md (16) | Accepted | Skipped | Rejected |
+| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: |
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--selection", type=Path, default=SELECTION_PATH)
-    ap.add_argument("--draft-dir", type=Path, default=DRAFT_DIR)
-    ap.add_argument("--policy-dir", type=Path, default=POLICY_DIR)
-    ap.add_argument("--layer", type=Path, default=LAYER_PATH)
+    ap.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the inputs of this version (default v1); a path flag below still wins",
+    )
+    ap.add_argument("--selection", type=Path, default=None)
+    ap.add_argument("--draft-dir", type=Path, default=None)
+    ap.add_argument("--policy-dir", type=Path, default=None)
+    ap.add_argument("--layer", type=Path, default=None)
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="open tasks per round, counts only")
-    sub.add_parser("labels", help="write the pass-1 report, evidence/labels.md (counts only)")
-    ap_sheet = sub.add_parser("author-sheet", help="write the author's 30-row read sheet (gitignored)")
-    ap_sheet.add_argument("--force", action="store_true", help="overwrite a sheet that has marks")
-    sub.add_parser("author-score", help="score the marked sheet into evidence/author-read.md")
+    sub.add_parser(
+        "labels", help="write the pass-1 report, evidence/labels.md (counts only)"
+    )
+    ap_sheet = sub.add_parser(
+        "author-sheet", help="write the author's read sheet (gitignored)"
+    )
+    ap_sheet.add_argument(
+        "--force", action="store_true", help="overwrite a sheet that has marks"
+    )
+    ap_sheet.add_argument(
+        "--n",
+        type=int,
+        default=None,
+        help="v2: read N rows, the same number per department (default 60 on v2)",
+    )
+    ap_score = sub.add_parser(
+        "author-score", help="score the marked sheet into the read report"
+    )
+    ap_score.add_argument(
+        "--n", type=int, default=None, help="v2: the N the sheet was drawn with"
+    )
     sp = sub.add_parser("sheets", help="write the open tasks of one round as sheets")
     sp.add_argument("--round", choices=ROUNDS, required=True)
     sp.add_argument("--out", type=Path, required=True)
@@ -2590,90 +4517,180 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("embed", help="embed every query with the frozen model (Ollama)")
     sub.add_parser("build", help="build the workload files and the manifest (no model)")
     sub.add_parser("verify", help="re-hash and re-check the workload files (no model)")
+    fp = sub.add_parser(
+        "floors", help="v2: the per-split floors of done condition 5 (exit 1 on a fail)"
+    )
+    # Also accepted after the subcommand, as plan 5.3 writes it. SUPPRESS keeps the value given before it.
+    fp.add_argument(
+        "--dataset", choices=dataset_profile.DATASETS, default=argparse.SUPPRESS
+    )
+    fp.add_argument(
+        "--dry",
+        action="store_true",
+        help="project the strata from v1's queries and the open tasks (no workload file)",
+    )
+    fp.add_argument(
+        "--whole",
+        type=Path,
+        default=None,
+        help="the built whole file (default: the version's)",
+    )
+    fp.add_argument(
+        "--vectors",
+        type=Path,
+        default=None,
+        help="the query vectors (default: the version's)",
+    )
     args = ap.parse_args(argv)
+    # An explicit path flag wins; the rest come from the profile (item 6.0b).
+    prof = dataset_profile.profile(args.dataset)
+    args.selection = args.selection or prof.selection
+    args.draft_dir = args.draft_dir or prof.draft_dir
+    args.policy_dir = args.policy_dir or prof.policy_dir
+    args.layer = args.layer or prof.layer_path
+    layout = layout_for(args.dataset, prof)
+    v2 = args.dataset == "v2"
 
     try:
-        inputs = read_inputs(args.selection, args.draft_dir, args.policy_dir)
+        if args.command == "floors" and not v2:
+            raise WorkloadStop(
+                "floors are done condition 5 of v2; run it with --dataset v2"
+            )
+        if getattr(args, "n", None) is not None and not v2:
+            raise WorkloadStop(
+                "--n is v2's read of N rows; v1's read is 30 rows, 5 per type"
+            )
+        if v2:
+            inputs = read_inputs(
+                args.selection, args.draft_dir, args.policy_dir, V2Plan()
+            )
+        else:
+            inputs = read_inputs(args.selection, args.draft_dir, args.policy_dir)
         layer = load_layer(args.layer)
         if args.command == "status":
             for line in status_lines(inputs, layer):
                 print(line)
             return 0
+        if args.command == "floors":
+            return run_floors(args, inputs, layer, layout, prof)
         if args.command == "labels":
             if not round_complete(all_tasks(inputs, layer)["label"], layer):
-                raise WorkloadStop("the label round is not complete; see make workload-status")
-            text = labels_report(inputs, layer, BATCHES_PATH.read_text())
-            LABELS_REPORT_PATH.write_text(text)
+                raise WorkloadStop(
+                    "the label round is not complete; see make workload-status"
+                )
+            text = labels_report(inputs, layer, layout.batches.read_text())
+            layout.labels_report.write_text(text)
             print(text, end="")
             return 0
+        n_read = getattr(args, "n", None)
+        if v2 and args.command in ("author-sheet", "author-score") and n_read is None:
+            n_read = V2_READ_N
         if args.command == "author-sheet":
-            sample, sizes = author_sample(inputs, layer)
-            write_author_sheet(sample, AUTHOR_SHEET_PATH, force=args.force)
+            sample, sizes = author_sample(inputs, layer, n_read)
+            write_author_sheet(sample, layout.author_sheet, force=args.force)
             print(f"kept rows per type: {sizes}")
-            print(f"{len(sample)} rows -> {AUTHOR_SHEET_PATH}. Mark rule_ok and shopper yes or no "
-                  f"in each row, then run make workload-author-score.")
+            print(
+                f"{len(sample)} rows -> {layout.author_sheet}. Mark rule_ok and shopper yes or no "
+                f"in each row, then run make workload-author-score."
+            )
             return 0
         if args.command == "author-score":
-            if not AUTHOR_SHEET_PATH.is_file():
+            if not layout.author_sheet.is_file():
                 raise WorkloadStop("no sheet; run make workload-author-sheet first")
-            sample, sizes = author_sample(inputs, layer)
-            text, stop = author_report(sample, sizes, AUTHOR_SHEET_PATH)
-            AUTHOR_REPORT_PATH.write_text(text)
+            sample, sizes = author_sample(inputs, layer, n_read)
+            text, stop = author_report(
+                sample, sizes, layout.author_sheet, gated=n_read is None
+            )
+            report = layout.author_report_path(n_read)
+            report.write_text(text)
             print(text, end="")
             return 1 if stop else 0
         if args.command == "verify":
-            now = inputs_digest(args.selection, args.policy_dir, args.layer, VECTORS_PATH,
-                                hashlib.sha256(RULES_PATH.read_bytes()).hexdigest())
-            problems = verify_outputs(inputs, DATA_DIR, now)
+            now = inputs_digest_for(
+                layout,
+                prof,
+                args.selection,
+                args.policy_dir,
+                args.layer,
+                hashlib.sha256(layout.rules.read_bytes()).hexdigest(),
+            )
+            problems = verify_outputs(
+                inputs, layout.data_dir, now, layout.version, layout.manifest_name
+            )
             for line in problems:
                 print(f"  FAIL {line}")
             if problems:
                 return 2
-            manifest = json.loads((DATA_DIR / MANIFEST_NAME).read_text())
+            manifest = json.loads((layout.data_dir / layout.manifest_name).read_text())
             for name in ("whole", *SPLITS):
                 c = manifest["counts"][name]
-                print(f"  {name:<10} K={c['k_distinct_queries']} capacity={c['cache_capacity']}")
+                print(
+                    f"  {name:<10} K={c['k_distinct_queries']} capacity={c['cache_capacity']}"
+                )
             print("workload-verify: PASS")
             return 0
-        rules_sha = rules_sha256_committed()
+        rules_sha = rules_sha256_committed(layout.rules)
         if args.command == "embed":
             level = memory_level()
             print(f"memory pressure level: {level} (record it in evidence/memory.md)")
             if level is None or level >= MEMORY_RED:
-                raise WorkloadStop("memory pressure is red or unknown; no model is loaded")
+                raise WorkloadStop(
+                    "memory pressure is red or unknown; no model is loaded"
+                )
             # Imported here, so no other command needs Ollama or the rag package.
             from rag.embedding import OllamaEmbedding
 
             embedder = OllamaEmbedding()
             vectors = embed_all(inputs, layer, embedder.get_query_embedding)
-            WORK_DIR.mkdir(parents=True, exist_ok=True)
-            VECTORS_PATH.write_bytes(canonical(vectors))
-            print(f"{len(vectors)} vectors -> {VECTORS_PATH} (sha256 {sha256_file(VECTORS_PATH)[:16]})")
+            layout.work_dir.mkdir(parents=True, exist_ok=True)
+            layout.vectors.write_bytes(canonical(vectors))
+            print(
+                f"{len(vectors)} vectors -> {layout.vectors} (sha256 {sha256_file(layout.vectors)[:16]})"
+            )
             return 0
         if args.command == "build":
-            if not VECTORS_PATH.is_file():
+            if not layout.vectors.is_file():
                 raise WorkloadStop("no vectors; run make workload-embed first")
-            vectors = json.loads(VECTORS_PATH.read_text())
+            vectors = json.loads(layout.vectors.read_text())
+            if v2:
+                inputs.v2.split_map = load_v1_split_map(
+                    prof.v1_split_map, DATA_DIR / MANIFEST_NAME
+                )
             workload = build(inputs, layer, vectors)
-            files = output_files(workload)
-            digest = inputs_digest(args.selection, args.policy_dir, args.layer, VECTORS_PATH,
-                                   rules_sha)
-            manifest = make_manifest(workload, files, digest)
-            write_outputs(files, manifest, DATA_DIR)
-            BUILD_REPORT_PATH.write_text(build_report(workload, manifest))
+            files = output_files(workload, layout.version)
+            digest = inputs_digest_for(
+                layout, prof, args.selection, args.policy_dir, args.layer, rules_sha
+            )
+            manifest = make_manifest(
+                workload, files, digest, layout.version, layout.stage
+            )
+            write_outputs(
+                files, manifest, layout.data_dir, layout.work_dir, layout.manifest_name
+            )
+            layout.build_report.write_text(
+                build_report(workload, manifest, layout.build_title)
+            )
             for name in ("whole", *SPLITS):
                 c = manifest["counts"][name]
-                print(f"  {name:<10} records={c['records']} K={c['k_distinct_queries']} "
-                      f"capacity={c['cache_capacity']} twins={c['minimal_pair_twins']}")
-            print(f"manifest sha256 {sha256_file(DATA_DIR / MANIFEST_NAME)}")
+                print(
+                    f"  {name:<10} records={c['records']} K={c['k_distinct_queries']} "
+                    f"capacity={c['cache_capacity']} twins={c['minimal_pair_twins']}"
+                )
+            print(
+                f"manifest sha256 {sha256_file(layout.data_dir / layout.manifest_name)}"
+            )
             return 0
         if args.command == "sheets":
-            paths = write_sheets(inputs, layer, args.round, args.out, rules_sha)
+            paths = write_sheets(
+                inputs, layer, args.round, args.out, rules_sha, rules_path=layout.rules
+            )
             n = len(open_tasks(inputs, layer, args.round))
             print(f"{len(paths)} sheet(s), {n} open task(s) -> {args.out}")
             return 0
         at = datetime.now(UTC)
-        report = import_rows(args.rows, args.layer, inputs, rules_sha, args.model, lambda: at)
+        report = import_rows(
+            args.rows, args.layer, inputs, rules_sha, args.model, lambda: at
+        )
         for n, key, problems in report.rejects:
             print(f"  REJECT line {n} {key}")
             for p in problems:
@@ -2681,7 +4698,9 @@ def main(argv: list[str] | None = None) -> int:
         line = batch_line(report, args.rows.name, rules_sha, args.model, at)
         print(line)
         if report.accepted:
-            with BATCHES_PATH.open("a") as f:
+            if v2 and not layout.batches.is_file():
+                layout.batches.write_text(BATCHES_HEADER)
+            with layout.batches.open("a") as f:
                 f.write(line + "\n")
         return 1 if report.rejects else 0
     except WorkloadStop as e:

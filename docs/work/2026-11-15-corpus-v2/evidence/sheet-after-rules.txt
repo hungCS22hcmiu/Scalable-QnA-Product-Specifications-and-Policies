@@ -1,0 +1,5 @@
+# plan step 14.3 / 5.10: the rules commit is earlier than the first sheet and the first import
+rules-v2.md commit 79fcfe4a7270402ec68074fa92674fd4b43623c7   2026-11-15T21:11:55+07:00   (E/rules-commit.txt)
+first sheet, label-01.md (stat birth and mtime)                 2026-11-15T21:12:59+0700    41 sheets in all, none older
+first import, label-01.rows.jsonl (E/batches.md, UTC)           2026-11-15T14:16:50+00:00  = 2026-11-15T21:16:50+07:00
+order: commit < first sheet (+64 s) < first import (+5 min 51 s): holds

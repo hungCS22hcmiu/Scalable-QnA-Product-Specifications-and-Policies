@@ -1,0 +1,5 @@
+rules-v2.md committed by the main session, by the author's leave of 2026-11-15 (this one file, no push).
+commit 79fcfe4a7270402ec68074fa92674fd4b43623c7
+time   2026-11-15T21:11:55+07:00
+rules-v2.md sha256 25856477c97083d06a0115218d95003434b0631d182aad56450f8f12f2527367
+No v2 sheet existed at commit time.

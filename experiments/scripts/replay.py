@@ -30,6 +30,7 @@ from collections import Counter
 from collections.abc import Callable
 
 import corpus_gate
+import dataset_profile
 import judge_references as refs
 
 SPLITS = ("validation", "test")
@@ -146,11 +147,23 @@ def replay(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--split", choices=SPLITS, required=True)
+    ap.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the workload version to send (default v1); read through judge_references.load_split",
+    )
     ap.add_argument("--url", default=DEFAULT_URL)
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args(argv)
+    # `v1` calls replay as before; another version hands it that version's split (item 6.0b).
+    extra = {}
+    if args.dataset != dataset_profile.DEFAULT_DATASET:
+        extra["queries"] = refs.load_split(args.split, args.dataset)
     try:
-        counts = replay(args.split, args.url, args.seed, skip_no_product_id=True)
+        counts = replay(
+            args.split, args.url, args.seed, skip_no_product_id=True, **extra
+        )
     except ReplayStopped as e:
         print(f"STOPPED: {e}", file=sys.stderr)
         return 1

@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
+import dataset_profile
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = (
     REPO_ROOT / "data" / "raw" / "pqa"
@@ -213,6 +215,125 @@ LEAVES: tuple[LeafSpec, ...] = (
         question_type={"WH": 32_101, "yes-no": 23_202},
         answer_aggregated={"N/A": 32_101, "neutral": 11_634, "yes": 7_250, "no": 4_318},
         prose_median_chars=672,
+    ),
+)
+
+# Item 6.0b: the leaves `v2` adds to the six above (`dataset_profile.profile("v2")`). Beside `LEAVES`,
+# never inside it: the data-card test requires `LEAVES` to equal the `v1` table's six rows. Each entry
+# pins its file by size and sha256 at download, as item 3.1 did. They are the five departments that
+# passed the probe once wearables, apparel and home-security were dropped at the terms step (design
+# 3.3, evidence/department-probe.md, terms-v2.md), in the order of the design's candidate list:
+# cameras, mattresses, gaming, tablets, monitors.
+# The parse pins (parsed .. prose_median_chars) were counted by a separate script from the downloaded
+# bytes, so Stop 3 checks the parser against a second count.
+V2_NEW_LEAVES: tuple[LeafSpec, ...] = (
+    LeafSpec(
+        leaf="slr_camera_lenses",
+        department="cameras",
+        bytes=88_400_141,
+        sha256="aa1edd383c9c59c275e99fe71039db839380defc1132ef6e62240cd5974efce6",
+        parsed=60_590,
+        products=2_734,
+        skipped_total=0,
+        question_type={"WH": 22_145, "yes-no": 38_445},
+        answer_aggregated={"N/A": 22_145, "neutral": 14_187, "no": 4_430, "yes": 19_828},
+        prose_median_chars=404,
+    ),
+    LeafSpec(
+        leaf="sports_&_action_video_cameras",
+        department="cameras",
+        bytes=144_038_367,
+        sha256="76450d29e05732eba21183850e4c85778c3e0c5a89807916f2edc41170ba4483",
+        parsed=63_094,
+        products=2_536,
+        skipped_total=0,
+        question_type={"WH": 31_575, "yes-no": 31_519},
+        answer_aggregated={"N/A": 31_575, "neutral": 15_011, "no": 5_363, "yes": 11_145},
+        prose_median_chars=1_361,
+    ),
+    LeafSpec(
+        leaf="mattresses",
+        department="mattresses",
+        bytes=152_793_447,
+        sha256="9959b58046529bfcbfa05076f735f474409a5dc34b754914cccf4b3731c80fdf",
+        parsed=81_087,
+        products=6_567,
+        skipped_total=0,
+        question_type={"WH": 45_438, "yes-no": 35_649},
+        answer_aggregated={"N/A": 45_438, "neutral": 19_114, "no": 6_975, "yes": 9_560},
+        prose_median_chars=811,
+    ),
+    LeafSpec(
+        leaf="bed_frames",
+        department="mattresses",
+        bytes=77_113_272,
+        sha256="e584dd1f564fe5a9c24e0e05c3a612cf363658103081aae44a90421a55b39e6d",
+        parsed=50_557,
+        products=4_669,
+        skipped_total=0,
+        question_type={"WH": 27_047, "yes-no": 23_510},
+        answer_aggregated={"N/A": 27_047, "neutral": 11_807, "no": 4_935, "yes": 6_768},
+        prose_median_chars=612,
+    ),
+    LeafSpec(
+        leaf="consoles",
+        department="gaming",
+        bytes=77_977_101,
+        sha256="7a5e6135aadf5a27d59ae87f5dc96fdb9fac56889370f71afc3c16411b4fa8f9",
+        parsed=60_727,
+        products=1_402,
+        skipped_total=0,
+        question_type={"WH": 28_729, "yes-no": 31_998},
+        answer_aggregated={"N/A": 28_729, "neutral": 12_128, "no": 7_351, "yes": 12_519},
+        prose_median_chars=479,
+    ),
+    LeafSpec(
+        leaf="games",
+        department="gaming",
+        bytes=241_697_772,
+        sha256="9e6469f3ff5850925f811a5fe42c8d27955abe00c948c3d7d05fcda7e9ac1d97",
+        parsed=190_362,
+        products=25_093,
+        skipped_total=1,
+        question_type={"WH": 83_137, "yes-no": 107_225},
+        answer_aggregated={"N/A": 83_137, "neutral": 42_550, "no": 25_028, "yes": 39_647},
+        prose_median_chars=384,
+    ),
+    LeafSpec(
+        leaf="tablets",
+        department="tablets",
+        bytes=367_319_312,
+        sha256="7c4d052d12e6acdbd260bbbf0ead3a7ac2fdaa76815ac509c113209edf1677ce",
+        parsed=245_542,
+        products=6_840,
+        skipped_total=2,
+        question_type={"WH": 106_101, "yes-no": 139_441},
+        answer_aggregated={"N/A": 106_101, "neutral": 59_392, "no": 23_111, "yes": 56_938},
+        prose_median_chars=815,
+    ),
+    LeafSpec(
+        leaf="monitors",
+        department="monitors",
+        bytes=281_321_641,
+        sha256="43cb2ddce8abe6a09f1e73474b5db12f3fa629effc1baaa7abd9d0032268ba9a",
+        parsed=170_528,
+        products=6_246,
+        skipped_total=1,
+        question_type={"WH": 83_691, "yes-no": 86_837},
+        answer_aggregated={"N/A": 83_691, "neutral": 42_422, "no": 16_973, "yes": 27_442},
+        prose_median_chars=622,
+    ),
+    LeafSpec(
+        leaf="video_projectors",
+        department="monitors",
+        bytes=243_675_719,
+        sha256="4822926966308448ffe81dcb60ef7a8f585d0c43b8c37d381c111911d7eb03a0",
+        parsed=106_685,
+        products=4_633,
+        skipped_total=0,
+        question_type={"WH": 55_665, "yes-no": 51_020},
+        answer_aggregated={"N/A": 55_665, "neutral": 26_391, "no": 6_368, "yes": 18_261},
+        prose_median_chars=1_113,
     ),
 )
 
@@ -1049,18 +1170,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print 'file url bytes' per source (for make)",
     )
+    parser.add_argument(
+        "--dataset",
+        choices=dataset_profile.DATASETS,
+        default=dataset_profile.DEFAULT_DATASET,
+        help="the leaves, interim directory and manifest of this version (default v1)",
+    )
     parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
-    parser.add_argument("--interim-dir", type=Path, default=INTERIM_DIR)
-    parser.add_argument("--manifest", type=Path, default=MANIFEST_PATH)
+    parser.add_argument("--interim-dir", type=Path, default=None)
+    parser.add_argument("--manifest", type=Path, default=None)
     args = parser.parse_args(argv)
+    # An explicit path flag wins; the rest come from the profile (item 6.0b).
+    prof = dataset_profile.profile(args.dataset)
+    interim_dir = args.interim_dir or prof.interim_dir
+    manifest_path = args.manifest or prof.pqa_manifest
 
     if args.list:
-        for spec in LEAVES:
+        for spec in prof.leaves:
             print(spec.filename, source_entry(spec)["url"], spec.bytes)
         return 0
     if args.verify:
-        return verify(args.manifest, args.raw_dir, args.interim_dir)
-    return build(LEAVES, args.raw_dir, args.interim_dir, args.manifest)
+        return verify(manifest_path, args.raw_dir, interim_dir)
+    return build(prof.leaves, args.raw_dir, interim_dir, manifest_path)
 
 
 if __name__ == "__main__":
