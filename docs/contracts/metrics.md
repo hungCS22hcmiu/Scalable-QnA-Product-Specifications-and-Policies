@@ -405,8 +405,11 @@ reported apart, as counts and as rates, and never added into one number.
   cache. Online, a refusal causes a different write-back and the two caches drift apart. `mutation: off`.
 - **Denominator:** queries present in both runs.
 - **Interval:** Wilson.
-- **Cells:** 3 against 4 (gate off, MIXED off), and against 4 (gate on). **Data:** not built. The static-cache arm is
-  item 6.3, configuration 3's served path is item 6.0, and the join script has no item yet (super-plan F-K).
+- **Cells:** 3 against 4 (gate off, MIXED off), and against 4 (gate on). **Data:** the script is
+  `experiments/scripts/provenance_join.py`, run as `make provenance-join RUNS="<a> <b>" DIGESTS="<files>"` (item 6.0).
+  It reads write-disabled runs only, refuses two runs whose cache digests at start (`make cache-digest`) differ, and names
+  both arms in its output. Configuration 3's served path is item 6.0. The static-cache arm and its contents are item 6.3,
+  so there are no runs to join yet.
 
 ### M16 — False hits by cause
 

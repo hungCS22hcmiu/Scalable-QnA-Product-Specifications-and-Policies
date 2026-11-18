@@ -362,7 +362,26 @@ type NamespaceDecision struct {
 const (
 	RuleNamespace = "namespace"
 	RuleComposite = "composite"
+
+	// RuleSimilarity is the rule of configurations 3 and 3' (ADR-019, ADR-033, ADR-036): similarity
+	// alone, no namespace and no support gate. It is the interfaces.md H reuse_rule value for them.
+	RuleSimilarity = "similarity"
 )
+
+// DecideSimilarity is the rule of configurations 3 and 3': reuse exactly when similarity >= Tau.
+// There is no lane and no namespace term, so Match is true (the term is absent, not failed) and
+// Thresholds.Judge goes on to the similarity check, where only NONE or SIMILARITY can come out.
+//
+// Written in the positive form so that a NaN similarity refuses, as in Judge. The decision is pure:
+// the candidate's scope (the whole cache for 3, one product for 3') was fixed by the search, not here.
+func (t Thresholds) DecideSimilarity(similarity float64) NamespaceDecision {
+	return NamespaceDecision{
+		Reuse: similarity >= t.Tau,
+		Match: true,
+		Tau:   t.Tau,
+		Rule:  RuleSimilarity,
+	}
+}
 
 // DecideNamespace applies similarity >= tau AND namespace equality.
 //

@@ -59,7 +59,7 @@ DATASET_VERSION ?= v2
 export DATASET_VERSION
 
 .DEFAULT_GOAL := help
-.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
+.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
 
 help: ## Show targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -552,6 +552,18 @@ update-set-verify: ## Item 4.4: check data/update-set-v1.json offline (counts, b
 
 cache-reset: ## Item 4.4: delete t1: t2: lru: dep: entry: keys by SCAN+UNLINK, never FLUSHDB; refuses under a gateway
 	$(PY) experiments/scripts/cache_reset.py
+
+cache-digest: ## Item 6.0: one sha256 over the t1: t2: lru: dep: entry: keys, to show a write-disabled run changed nothing (OUT=<new file>)
+	@test -n "$(OUT)" || { echo 'usage: make cache-digest OUT=<file>  (the file must not exist)'; exit 2; }
+	@$(PY) experiments/scripts/cache_digest.py --out "$(OUT)"
+
+# Item 6.0: M15, decisions changed by provenance (docs/contracts/metrics.md). Reads two runs' raw/ and the cache digest taken
+# at the start of each (make cache-digest); no model, writes nothing unless OUT names a new file. It REFUSES a run that is
+# not write-disabled, a pair that is not (3 or 3p, 4), repeated identities, and digests that differ or are fewer than two.
+#   make provenance-join RUNS="<run_id of 3 or 3p> <run_id of 4>" DIGESTS="<file> <file>"
+provenance-join: ## Item 6.0: M15, decisions changed by provenance, 3 or 3p against 4, static-cache runs only (RUNS="<a> <b>" DIGESTS="<files>")
+	@test -n "$(RUNS)" -a -n "$(DIGESTS)" || { echo 'usage: make provenance-join RUNS="<run_id 3|3p> <run_id 4>" DIGESTS="<digest file> <digest file>"'; exit 2; }
+	@$(PY) experiments/scripts/provenance_join.py $(RUNS) --digests $(DIGESTS) $(if $(OUT),--out "$(OUT)",)
 
 update-set-check: ## Item 4.4: live run, fill + 20 edits + completeness/exactness/precision + a forced race (EVIDENCE=new dir)
 	@test "$(origin EVIDENCE)" = "command line" || { echo "FAIL -- give EVIDENCE=<new folder>, e.g. EVIDENCE=docs/work/2026-10-29-update-set/evidence/live1"; exit 1; }

@@ -56,6 +56,9 @@ type cacheStore interface {
 	Put(ctx context.Context, query, productID string, e cache.Entry) error
 	PutTier2(ctx context.Context, e cache.Tier2Entry, vec []float32) error
 	NearestTier2InNamespace(ctx context.Context, vec []float32, namespace string, k int) ([]cache.Candidate, error)
+	// NearestTier2 and NearestTier2ForProduct are the searches of configurations 3 and 3' (item 6.0).
+	NearestTier2(ctx context.Context, vec []float32, k int) ([]cache.Candidate, error)
+	NearestTier2ForProduct(ctx context.Context, vec []float32, productID string, k int) ([]cache.Candidate, error)
 	BumpHitCount(ctx context.Context, entryID string) error
 	Touch(ctx context.Context, entryID string, nowUnixNano int64) error
 	TrimToCapacity(ctx context.Context, capacity int) ([]cache.EvictedEntry, error)
@@ -109,8 +112,22 @@ type Handler struct {
 	// nothing, which is what `make dev` runs with -- a functional run writes no measurement.
 	Eval     *telemetry.Logger
 	RunID    string
-	ConfigID int
 	Mutation string
+
+	// ConfigID is the configuration (1 to 5, item 6.0): it labels the record AND chooses the served path
+	// (config.go). Zero, the value of a struct literal, is configuration 4's path with the label 0, so
+	// every test that predates item 6.0 runs as before. Set once, in main, from configFromEnv.
+	ConfigID int
+
+	// ProductBaseline selects configuration 3' (ADR-034) when ConfigID is 3: the Tier-2 search is
+	// restricted to the request's product_id instead of the whole cache. The ZERO VALUE IS FALSE, which is
+	// today's path (and configuration 3 when ConfigID is 3). Ignored for every other ConfigID.
+	ProductBaseline bool
+
+	// WritesOff is the static-cache arm (ADR-034, item 6.5): true makes every exit path write nothing to the
+	// cache, so a run does not change the cache it reads. The ZERO VALUE IS FALSE, which is today's path.
+	// The record's cache_writes says "off". Configuration 1 writes nothing whatever this says (config.go).
+	WritesOff bool
 
 	// SupportGate is the support gate's arm (item 2.4, interfaces.md H v0.14): GateOn runs the gate,
 	// GateOff is the ablation arm. The ZERO VALUE IS GateOn, on purpose: this struct is built as a
@@ -201,6 +218,12 @@ type generation struct {
 	// entry_id "". WriteScope is the scope of the entry a normal generation wrote ("product" or "shared").
 	NoAnswer   bool
 	WriteScope string
+
+	// NoWrite marks a generation that wrote nothing because the run does not write to the cache
+	// (Handler.writes() is false: configuration 1, or the static arm). Same shape as NoAnswer: no entry
+	// exists, so every request that shared the generation reports entry_id "" and no entry_sources.
+	// Unlike NoAnswer it leaves no_answer false: the answer is a real one.
+	NoWrite bool
 }
 
 // retryAfterSeconds is the frozen Retry-After of interfaces.md A's shed response.
@@ -286,9 +309,13 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		// them. Set later, a Tier-1 record would carry "" and read as a different era of log (H, v0.14,
 		// v0.16). mixed_lane comes from h.LaneBand, the same field Classify reads, so label and behaviour
 		// cannot come from two places (ADR-016, item 4.5).
-		SupportGate:     h.SupportGate.String(),
-		MixedLane:       h.LaneBand.Arm(),
-		ScopeArm:        h.scopeArm(),
+		SupportGate: h.SupportGate.String(),
+		MixedLane:   h.LaneBand.Arm(),
+		ScopeArm:    h.scopeArm(),
+		// search_scope and cache_writes come from the same helpers that choose the path (config.go), so
+		// the label and the behaviour cannot come from two places (item 6.0, ADR-036).
+		SearchScope:     string(h.searchScope()),
+		CacheWrites:     h.cacheWrites(),
 		TS:              start.UTC().Format(time.RFC3339Nano),
 		QueryRaw:        req.Question,
 		QueryNormalized: normalized,
@@ -313,12 +340,20 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// --- Tier 1: exact match. No vectors, no judgement, just sha256 equality. ---
-	t1Start := time.Now()
-	entry, hit, err := h.Cache.Get(ctx, req.Question, req.ProductID)
-	timings.Tier1 = time.Since(t1Start)
-	if err != nil {
-		http.Error(w, "cache lookup failed: "+err.Error(), http.StatusInternalServerError)
-		return
+	// Configuration 1 (no cache) never reads it; every other configuration does (config.go).
+	var (
+		entry *cache.Entry
+		hit   bool
+	)
+	if h.readsTier1() {
+		t1Start := time.Now()
+		var err error
+		entry, hit, err = h.Cache.Get(ctx, req.Question, req.ProductID)
+		timings.Tier1 = time.Since(t1Start)
+		if err != nil {
+			http.Error(w, "cache lookup failed: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	// C2's hit-path check, AFTER the Redis read: the dependency map swaps its tombstones in before it
 	// deletes anything, so a read that could still see a purged entry also sees its tombstone here.
@@ -332,7 +367,9 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		rec.Cache, rec.EntryID = cacheTier1Hit, entry.EntryID
 		rec.EntrySources = entry.SourceChunkIDs
 		rec.SetAnswer(entry.Answer)
-		h.touch(ctx, entry.EntryID)
+		if h.writes() { // an LRU access is a write: the static arm makes none
+			h.touch(ctx, entry.EntryID)
+		}
 		log.Printf("gateway: request_id=%s cache=TIER1_HIT t_tier1=%s", requestID, timings.Tier1)
 		writeJSON(w, askResponse{
 			Answer:        entry.Answer,
@@ -368,21 +405,26 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		retrieved *ragclient.RetrieveResult
 		wg        sync.WaitGroup
 	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		embedStart := time.Now()
-		v, err := h.Embed.Query(ctx, req.Question)
-		timings.Embed = time.Since(embedStart)
-		if err != nil {
-			// Degrade to MISS rather than fail. A Tier-2 outage should cost hit rate, not
-			// availability, and a 500 here is an outcome that fits none of the categories
-			// the evaluation counts.
-			log.Printf("gateway: request_id=%s embed failed, degrading to MISS: %v", requestID, err)
-			return
-		}
-		vec = v
-	}()
+	// Configurations 1 and 2 never search Tier 2, so they never embed (h.embeds(), config.go); retrieval
+	// runs in every configuration, because the generation that follows a miss is handed these chunks.
+	if h.embeds() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			embedStart := time.Now()
+			v, err := h.Embed.Query(ctx, req.Question)
+			timings.Embed = time.Since(embedStart)
+			if err != nil {
+				// Degrade to MISS rather than fail. A Tier-2 outage should cost hit rate, not
+				// availability, and a 500 here is an outcome that fits none of the categories
+				// the evaluation counts.
+				log.Printf("gateway: request_id=%s embed failed, degrading to MISS: %v", requestID, err)
+				return
+			}
+			vec = v
+		}()
+	}
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		retrieveStart := time.Now()
@@ -396,8 +438,17 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 	}()
 	wg.Wait()
 
-	// --- Tier 2: nearest neighbour, then the lane rule. ---
-	t2 := h.tryTier2(ctx, req.ProductID, vec, retrieved, &timings)
+	// --- Tier 2: nearest neighbour, then the rule of this configuration (config.go). ---
+	// none: no search. cache or product: configurations 3 and 3', similarity alone (trySimilarity).
+	// namespace: configurations 4 and 5, and the zero value: today's cascade (tryTier2).
+	var t2 tier2Outcome
+	switch h.searchScope() {
+	case SearchNone:
+	case SearchCache, SearchProduct:
+		t2 = h.trySimilarity(ctx, req.ProductID, vec, retrieved, &timings)
+	default:
+		t2 = h.tryTier2(ctx, req.ProductID, vec, retrieved, &timings)
+	}
 	// The field names the FIRST invalidated entry this request met: Tier 1's wins if it set one.
 	if rec.InvalidatedEntryID == "" {
 		rec.InvalidatedEntryID = t2.InvalidatedEntryID
@@ -453,39 +504,43 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		rec.HitScope = &hitScope
 		rec.EntrySources = t2.Candidate.Entry.SourceChunkIDs
 		rec.SetAnswer(t2.Candidate.Entry.Answer)
-		// Fire-and-forget, and it must actually BE that. Awaiting it put a Redis round-trip on
-		// the hit path -- inside mu_hit, the quantity the S1 turns on -- to update a
-		// counter no caller reads. Detached from the request context so the write is not
-		// cancelled the moment the response is flushed.
-		go func(entryID string) {
-			bumpCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bumpTimeout)
-			defer cancel()
-			if err := h.Cache.BumpHitCount(bumpCtx, entryID); err != nil {
-				log.Printf("gateway: hit_count bump failed for %s: %v", entryID, err)
-			}
-		}(t2.Candidate.Entry.EntryID)
-		h.touch(ctx, t2.Candidate.Entry.EntryID)
+		// The three writes a hit makes -- the hit_count bump, the LRU touch and the Tier-1 promotion -- run
+		// only while the run writes to the cache (h.writes(), config.go): the static arm makes none.
+		if h.writes() {
+			// Fire-and-forget, and it must actually BE that. Awaiting it put a Redis round-trip on
+			// the hit path -- inside mu_hit, the quantity the S1 turns on -- to update a
+			// counter no caller reads. Detached from the request context so the write is not
+			// cancelled the moment the response is flushed.
+			go func(entryID string) {
+				bumpCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bumpTimeout)
+				defer cancel()
+				if err := h.Cache.BumpHitCount(bumpCtx, entryID); err != nil {
+					log.Printf("gateway: hit_count bump failed for %s: %v", entryID, err)
+				}
+			}(t2.Candidate.Entry.EntryID)
+			h.touch(ctx, t2.Candidate.Entry.EntryID)
 
-		// Promote into Tier 1: a repeat of THIS query (byte-identical, same product) previously
-		// paid Tier-2's cost (embed + search) every single time, because only the MISS path
-		// wrote Tier 1 -- a Tier-2 hit never did. Fire-and-forget for the same reason as the
-		// hit_count bump above: this must never add a Redis round-trip to the hit path.
-		//
-		// Every Tier-1 key of an entry is recorded in lru:t1keys:{entry_id}, so eviction and purge find
-		// this one. The promotion is written only while t2:{entry_id} exists (interfaces.md §D v0.19).
-		go func(entryID, question, productID, answer, modelUsed string, sources []string) {
-			putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bumpTimeout)
-			defer cancel()
-			if err := h.Cache.Put(putCtx, question, productID, cache.Entry{
-				Answer:         answer,
-				SourceChunkIDs: sources,
-				ModelUsed:      modelUsed,
-				EntryID:        entryID,
-				Promotion:      true,
-			}); err != nil {
-				log.Printf("gateway: tier-1 promotion failed for %s: %v", entryID, err)
-			}
-		}(t2.Candidate.Entry.EntryID, req.Question, req.ProductID, t2.Candidate.Entry.Answer, modelUsed, t2.Candidate.Entry.SourceChunkIDs)
+			// Promote into Tier 1: a repeat of THIS query (byte-identical, same product) previously
+			// paid Tier-2's cost (embed + search) every single time, because only the MISS path
+			// wrote Tier 1 -- a Tier-2 hit never did. Fire-and-forget for the same reason as the
+			// hit_count bump above: this must never add a Redis round-trip to the hit path.
+			//
+			// Every Tier-1 key of an entry is recorded in lru:t1keys:{entry_id}, so eviction and purge find
+			// this one. The promotion is written only while t2:{entry_id} exists (interfaces.md §D v0.19).
+			go func(entryID, question, productID, answer, modelUsed string, sources []string) {
+				putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bumpTimeout)
+				defer cancel()
+				if err := h.Cache.Put(putCtx, question, productID, cache.Entry{
+					Answer:         answer,
+					SourceChunkIDs: sources,
+					ModelUsed:      modelUsed,
+					EntryID:        entryID,
+					Promotion:      true,
+				}); err != nil {
+					log.Printf("gateway: tier-1 promotion failed for %s: %v", entryID, err)
+				}
+			}(t2.Candidate.Entry.EntryID, req.Question, req.ProductID, t2.Candidate.Entry.Answer, modelUsed, t2.Candidate.Entry.SourceChunkIDs)
+		}
 		log.Printf("gateway: request_id=%s cache=TIER2_HIT t_tier1=%s t_embed=%s t_search=%s t_overlap=%s",
 			requestID, timings.Tier1, timings.Embed, timings.Search, timings.Overlap)
 		writeJSON(w, askResponse{
@@ -565,6 +620,21 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 				Lane:           writeLane,
 				Namespace:      writeNS,
 				NoAnswer:       true,
+			}, nil
+		}
+
+		// A run that does not write to the cache (configuration 1, or the static arm) serves the answer and
+		// stores nothing (item 6.0, ADR-036). Same shape and same place as the NoAnswer return: BEFORE the
+		// epoch check and before an entry id exists, so no Put, PutTier2, Register, touch or TrimToCapacity
+		// runs and no epoch is read. no_answer stays false: the answer is a real one.
+		if !h.writes() {
+			return &generation{
+				Text:           result.Text,
+				SourceChunkIDs: result.SourceChunkIDs,
+				ModelUsed:      result.ModelUsed,
+				Lane:           writeLane,
+				Namespace:      writeNS,
+				NoWrite:        true,
 			}, nil
 		}
 
@@ -649,6 +719,7 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 				T1Key:          t1Key,
 				Namespace:      writeNS,
 				Lane:           string(writeLane),
+				ProductID:      req.ProductID, // configuration 3's search key (item 6.0)
 				Scope:          string(writeScope),
 				// Stored with the entry. The guard above compares it at write-back; the field cannot
 				// be reconstructed after the fact (interfaces.md E).
@@ -750,10 +821,10 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 	result := gen
 	rec.Cache, rec.EntryID = cacheMiss, gen.EntryID
 	rec.EntrySources = gen.SourceChunkIDs
-	if gen.Discarded || gen.NoAnswer {
+	if gen.Discarded || gen.NoAnswer || gen.NoWrite {
 		// interfaces.md H: no entry was written, so the record names none -- for the leader and for
-		// every follower that shared the discarded (or fallback) generation. The response below still
-		// lists the answer's sources; only the record changes.
+		// every follower that shared the discarded (fallback, or write-disabled) generation. The response
+		// below still lists the answer's sources; only the record changes.
 		rec.EntryID, rec.EntrySources = "", nil
 	}
 	rec.NoAnswer = gen.NoAnswer

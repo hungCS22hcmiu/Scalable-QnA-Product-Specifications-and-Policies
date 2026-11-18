@@ -54,7 +54,8 @@ func getenvFloat(key string, def float64) float64 {
 func retiredEnv(getenv func(string) string) error {
 	if getenv("REUSE_TAU_HIGH") != "" {
 		return errors.New("REUSE_TAU_HIGH is retired (interfaces.md v0.10, ADR-004): the gateway no " +
-			"longer serves on similarity alone. Unset it. Configuration 3 has no code path yet")
+			"longer serves on similarity alone through this variable. Unset it. Configuration 3, similarity " +
+			"alone, is chosen with CONFIG_ID=3 (item 6.0, ADR-036)")
 	}
 	return nil
 }
@@ -64,7 +65,7 @@ func retiredEnv(getenv func(string) string) error {
 // an empty value as unset, so `make dev SUPPORT_GATE=` would quietly run the gate-on arm while the
 // operator asked for something else. Set-but-empty, "ON", " off" and every other value are errors, and
 // the caller stops the process, before it opens Redis or the evaluation log: a run id burned by a typo
-// is the F-M pattern that getenvInt("CONFIG_ID") already has. Pure, on retiredEnv's pattern, so the
+// is the F-M pattern that configFromEnv closes for CONFIG_ID. Pure, on retiredEnv's pattern, so the
 // rule is testable. On error the Gate returned is GateOn.
 func gateFromEnv(lookup func(string) (string, bool)) (reuse.Gate, error) {
 	v, set := lookup("SUPPORT_GATE")
@@ -164,6 +165,96 @@ func mutationFromEnv(lookup func(string) (string, bool)) (string, error) {
 			"identified by (config_id, mutation), so a value that is almost right stops the gateway", v)
 	}
 	return v, nil
+}
+
+// configFromEnv reads CONFIG_ID (item 6.0, ADR-019, ADR-033, ADR-034, ADR-036): the configuration that chooses the
+// served path and labels every record. The value is exactly one of 1, 2, 3, 3p, 4, 5, and "3p" is
+// configuration 3' (the nearest entry of the same product): it gives id 3 and productBaseline true. It takes
+// os.LookupEnv's shape as gateFromEnv does, so set-but-empty, "0", "6", "3P", "3'" and " 3" are errors.
+//
+// Unset means 5, the full system, but only when RUN_ID is unset or empty too: that is a functional run, as
+// `make dev` is. With RUN_ID set the gateway stops, because a measured run labelled 5 whatever was meant
+// would be a plausible wrong number. Every error names the variable and the value, and the caller stops the
+// process before it opens Redis, the RAG connection or the evaluation log. Pure, so the rule is testable. On
+// error the id returned is 0.
+func configFromEnv(lookup func(string) (string, bool)) (id int, productBaseline bool, err error) {
+	v, set := lookup("CONFIG_ID")
+	if !set {
+		if run, _ := lookup("RUN_ID"); run != "" {
+			return 0, false, fmt.Errorf("CONFIG_ID is unset while RUN_ID=%q is set: a measured run must name its "+
+				"configuration (1, 2, 3, 3p, 4 or 5), because unset would label it 5 whatever was meant", run)
+		}
+		return 5, false, nil
+	}
+	switch v {
+	case "1", "2", "3", "4", "5":
+		n, _ := strconv.Atoi(v)
+		return n, false, nil
+	case "3p":
+		return 3, true, nil
+	}
+	return 0, false, fmt.Errorf("CONFIG_ID=%q is not one of 1, 2, 3, 3p, 4, 5 (unset means 5, and only without "+
+		"RUN_ID): the configuration is chosen for the whole run, so a value that is almost right stops the gateway", v)
+}
+
+// checkConfigArms applies the arm rules of configuration id (design.md section 3.3) and returns the support
+// gate the handler is given. Configurations 1, 2, 3 and 3' (id 1 to 3) have no support gate, no MIXED lane
+// and no scope arm: SUPPORT_GATE must be unset or "off", the band must be the closed one and SCOPE_ARM must be
+// off, so a record says support_gate "off" and mixed_lane "off" because the gate did not run and no composite
+// key was used. They get GateOff. Configurations 4 and 5 keep the arm as parsed, plus invariant I12 at start:
+// the gate off needs MIXED off. band and scopeOn are what bandFromEnv and scopeFromEnv returned. Pure, on
+// gateFromEnv's pattern. Every error names the variable and its value. On error the gate returned is GateOn.
+func checkConfigArms(id int, lookup func(string) (string, bool), band reuse.LaneBand, scopeOn bool) (reuse.Gate, error) {
+	gate, err := gateFromEnv(lookup)
+	if err != nil {
+		return reuse.GateOn, err
+	}
+	mixedOn := band.Arm() == "on"
+	if id >= 1 && id <= 3 {
+		if raw, set := lookup("SUPPORT_GATE"); set && gate != reuse.GateOff {
+			return reuse.GateOn, fmt.Errorf("SUPPORT_GATE=%q with CONFIG_ID %d: configurations 1 to 3 have no support "+
+				"gate, so SUPPORT_GATE must be unset or \"off\"", raw, id)
+		}
+		if mixedOn {
+			hi, _ := lookup("LANE_SIGMA_HI")
+			return reuse.GateOn, fmt.Errorf("LANE_SIGMA_HI=%q with CONFIG_ID %d: configurations 1 to 3 have no MIXED "+
+				"lane, so the band must be the closed one (unset LANE_SIGMA_HI)", hi, id)
+		}
+		if scopeOn {
+			raw, _ := lookup("SCOPE_ARM")
+			return reuse.GateOn, fmt.Errorf("SCOPE_ARM=%q with CONFIG_ID %d: configurations 1 to 3 have no scope arm, "+
+				"so SCOPE_ARM must be off", raw, id)
+		}
+		return reuse.GateOff, nil
+	}
+	if gate == reuse.GateOff && mixedOn {
+		raw, _ := lookup("SUPPORT_GATE")
+		hi, _ := lookup("LANE_SIGMA_HI")
+		return reuse.GateOn, fmt.Errorf("SUPPORT_GATE=%q with LANE_SIGMA_HI=%q: the support gate off needs the "+
+			"MIXED lane off (interfaces.md invariant I12), so the run would name an arm no ADR defines", raw, hi)
+	}
+	return gate, nil
+}
+
+// writesFromEnv reads CACHE_WRITES (item 6.0, ADR-034, ADR-036): "on" or "off", unset meaning "on", in
+// os.LookupEnv's shape. "off" is the static-cache arm: the run reads the cache and writes nothing to it.
+// Configuration 1 never writes, so it always returns writesOff true, and CACHE_WRITES=on with it is an error.
+// Set-but-empty, "OFF" and every other value are errors that name the variable and the value. Pure, on
+// gateFromEnv's pattern. On error writesOff is false.
+func writesFromEnv(lookup func(string) (string, bool), id int) (writesOff bool, err error) {
+	v, set := lookup("CACHE_WRITES")
+	if set && v != "on" && v != "off" {
+		return false, fmt.Errorf("CACHE_WRITES=%q is not \"on\" or \"off\" (unset means \"on\"): the arm is chosen "+
+			"for the whole run, so a value that is almost right stops the gateway", v)
+	}
+	if id == 1 {
+		if set && v == "on" {
+			return false, fmt.Errorf("CACHE_WRITES=%q with CONFIG_ID 1: configuration 1 has no cache and never "+
+				"writes to it (unset CACHE_WRITES, or set \"off\")", v)
+		}
+		return true, nil
+	}
+	return set && v == "off", nil
 }
 
 // scopeArmDefault is the scope arm when SCOPE_ARM is unset. It is "off" until the adoption rule of the
@@ -399,6 +490,23 @@ func main() {
 		log.Fatalf("gateway: %v", err)
 	}
 
+	// The configuration (item 6.0, ADR-036): CONFIG_ID chooses the served path and labels every record, so
+	// an unknown value, an unset one under RUN_ID, or an arm setting the configuration cannot have stops
+	// the process here, before it opens Redis or leaves a run directory behind. The gate returned is the
+	// one the handler is given: GateOff for configurations 1 to 3, as parsed for 4 and 5.
+	configID, productBaseline, err := configFromEnv(os.LookupEnv)
+	if err != nil {
+		log.Fatalf("gateway: %v", err)
+	}
+	supportGate, err = checkConfigArms(configID, os.LookupEnv, band, scopeOn)
+	if err != nil {
+		log.Fatalf("gateway: %v", err)
+	}
+	writesOff, err := writesFromEnv(os.LookupEnv, configID)
+	if err != nil {
+		log.Fatalf("gateway: %v", err)
+	}
+
 	redisAddr := getenv("REDIS_URL", "localhost:6379")
 	ollamaURL := getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 	ragGRPCAddr := getenv("RAG_GRPC_ADDR", "localhost:50051")
@@ -422,6 +530,12 @@ func main() {
 	// (docs/work/2026-10-29-redis-index-lifecycle/design.md section 1, problem 3).
 	if err := store.EnsureCacheIndex(context.Background()); err != nil {
 		log.Fatalf("gateway: creating %s: %v", cache.CacheIndexName, err)
+	}
+	// An idx:cache made before item 6.0 has no product_id field, and EnsureCacheIndex cannot add one: it
+	// would answer every configuration-3' search with nothing and no error. Stop here, with the fix in the
+	// message (done condition 7).
+	if err := store.CheckCacheIndex(context.Background()); err != nil {
+		log.Fatalf("gateway: %v", err)
 	}
 
 	// The scope arm reads the document metadata once, here, and never on the hit path. With the arm on a
@@ -555,22 +669,29 @@ func main() {
 	handler.Capacity = capacity
 	handler.Eval = evalLog
 	handler.RunID = getenv("RUN_ID", "")
-	handler.ConfigID = getenvInt("CONFIG_ID", 0)
+	// ONE place fills the label and chooses the path: configFromEnv's result (item 6.0). Nothing else in this
+	// file sets ConfigID, and config_wiring_test.go reads the file for it.
+	handler.ConfigID = configID
+	handler.ProductBaseline = productBaseline
+	handler.WritesOff = writesOff
 	handler.Mutation = mutation
 	handler.SupportGate = supportGate
 	// The scope arm: ONE field steers the second search and the shared write and labels every record's
 	// scope_arm, so behaviour and label cannot come from two places. The metadata is nil with the arm off.
 	handler.ScopeOn = scopeOn
 	handler.DocMeta = docMeta
-	// Always set: a gateway without a map registers nothing, silently, and no purge can reach its
-	// entries (design.md failure mode 8; TestMainWiresDeps reads this file for it).
-	handler.Deps = depMap
-	// Always set, for the same reason: a gateway without an epoch source never discards a stale
-	// write-back, and writeback_discarded stays false, which reads as "no race happened".
-	handler.Epoch = epochFile
-	// POST /invalidate (item 4.4) waits for the purge through this. Always set: without it the route
-	// answers 503 and an edit can never learn that its purge ran.
-	handler.Invalidator = depMap
+	// Invalidation is configuration 5 only (ADR-033, item 6.0): configurations 1 to 4 register no dependencies,
+	// skip the hit-path tombstone check and the write-back epoch guard, and /invalidate answers 503 for them.
+	// In configuration 5 all three are set, never one without the others: a gateway without a map registers
+	// nothing, silently, and no purge can reach its entries (design.md failure mode 8; TestMainWiresDeps reads
+	// this file for it); without an epoch source it never discards a stale write-back, and
+	// writeback_discarded stays false, which reads as "no race happened"; and without the invalidator the route
+	// answers 503 and an edit can never learn that its purge ran (item 4.4).
+	if configID == 5 {
+		handler.Deps = depMap
+		handler.Epoch = epochFile
+		handler.Invalidator = depMap
+	}
 
 	// Printed AFTER the assignment and read back from the handler, never from the parsed variable
 	// (design.md F14): if the assignment above were ever forgotten, this line would still say what the
@@ -583,6 +704,11 @@ func main() {
 		log.Printf("gateway: support_gate=%s  (default: a candidate that clears tau and the namespace is refused\n"+
 			"         when the cached answer is not supported by this request's evidence)", handler.SupportGate)
 	}
+	// One line, read back from the handler and never from the parsed variables, for the same reason:
+	// run_manifest.py compares it with the records' config_id, search_scope and cache_writes (interfaces.md
+	// H v0.39), so a label that did not reach the handler shows up as a mismatch.
+	log.Printf("gateway: config_id=%d search_scope=%s cache_writes=%s",
+		handler.ConfigID, handler.SearchScopeName(), handler.CacheWritesName())
 	log.Printf("gateway: a measured run starts on a cache it wrote itself: empty t1:, t2: and lru: first\n" +
 		"         (interfaces.md rule 11). Records carry support_gate so a log names its arm.")
 

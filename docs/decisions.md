@@ -75,6 +75,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-033 | The support gate is an arm that validation chooses (H1) | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; no code change) | ADR-009's "the gate is served" and ADR-016's "configuration 5 runs with the gate on and MIXED on"; no run |
 | ADR-034 | Configuration 3 gets a second arm, 3′ | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; item 6.0 builds the 3′ path and its label) | none — no run |
 | ADR-035 | `v2` is the study corpus: nine departments, 25 policy documents, 2,759 queries, frozen with three floors missed and accepted | decided (the author, by approving the design of the trail `docs/work/2026-11-15-corpus-v2/`, 2026-11-15, and at two points in the build, 2026-11-15 and 2026-11-16; written for the author's review; `interfaces.md` v0.38) | no run becomes wrong; no `v2` result may pool with or reuse a `v1` run; the six `v1` runs stay valid as `v1` evidence, all `citable: no` |
+| ADR-036 | `CONFIG_ID` chooses the served path: six values, the arms of 1 to 3, invalidation in 5 only, two record keys, one write switch | decided (the author, by approving the design of the trail `docs/work/2026-11-17-config-selection/`, 2026-11-18; built in the same trail, `interfaces.md` v0.39) | none — no run selected a path; the seven runs labelled 4 read as `search_scope: namespace`, `cache_writes: on` |
 
 ---
 
@@ -2834,3 +2835,73 @@ policy documents and 1,485 queries: **9 departments, 277 products, 25 policy doc
   `2026-11-14T01-11-00_cfg4_scope-off`, `2026-11-14T01-11-46_cfg4_scope-off`, `2026-11-14T01-43-29_cfg4_scope-off`,
   `2026-11-14T02-18-25_cfg4_scope-on` and `2026-11-15T01-25-39_cfg4_gate-on-explore`. All six are `citable: no`, so no
   citable run is lost. Entries 8 and 15–17 of `preregistration.md` describe `v1`.
+
+### ADR-036 — `CONFIG_ID` chooses the served path: six values, the arms of 1 to 3, invalidation in 5 only, two record keys, one write switch
+**Decided (method)** · 2026-11-18 · the author, by approving the design of the trail below · *super-plan.md item 6.0; ADR-016, ADR-019, ADR-033, ADR-034; `contracts/interfaces.md` §D, §H, §I (v0.39); `contracts/metrics.md` M15; preregistration.md Entry 20; trail `docs/work/2026-11-17-config-selection/`*
+
+Until this entry, `CONFIG_ID` only labelled the record: every run served configuration 4's path. From item 6.0 it chooses
+the path, and the choices below are fixed. They build ADR-019, ADR-033 and ADR-034 as written and change none of them.
+
+- **The six values.** `CONFIG_ID` is exactly `1`, `2`, `3`, `3p`, `4` or `5`. `3p` is configuration 3′: it gives
+  `config_id` 3 and the product-scoped search. `0`, `6`, `3P`, `3'`, ` 3` and a set-but-empty value stop the gateway.
+- **An unset `CONFIG_ID`** means 5, and only when `RUN_ID` is unset or empty, which is a functional run (`make dev`).
+  With `RUN_ID` set it stops the gateway: a measured run labelled 5 whatever was meant would be a plausible wrong number.
+- **The paths.**
+  - **1:** no cache. No Tier-1 read, no embedding, no search, no write. Every request generates.
+  - **2:** Tier 1 only. An exact lookup; a miss writes Tier 1, touches the LRU and trims to capacity, so Tier 1 is bounded
+    like the other configurations. No embedding, no Tier-2 call.
+  - **3:** the nearest Tier-2 entry over the whole cache, and `similarity ≥ τ`. No namespace, no gate.
+  - **3′:** the nearest Tier-2 entry with the same `product_id`, and `similarity ≥ τ`. No policy-document partition, no
+    gate. `t2:` records carry `product_id` and `idx:cache` indexes it as a TAG.
+  - **4 and 5:** the served rule in ADR-016's three arms, unchanged. Configuration 5 is configuration 4's chosen arm
+    plus invalidation (ADR-033).
+- **The arms of 1 to 3.** `SUPPORT_GATE` must be unset or `off`, the MIXED band must be the closed one and `SCOPE_ARM`
+  must be `off`; any other setting stops the gateway. Their records say `support_gate: "off"` and `mixed_lane: "off"`:
+  the gate did not run and no composite key was used. In 4 and 5 the gate off with MIXED on (I12) stops the gateway too.
+- **Invalidation is configuration 5 only.** The dependency map, the epoch guard and `/invalidate` are wired for
+  configuration 5. Configurations 1 to 4 register no dependency, skip the hit-path tombstone check and the epoch guard,
+  and `/invalidate` answers `503`. So `(3, on)` is not purged like `(5, on)` by accident. How `(3, on)` receives its
+  edits is item 6.5's design.
+- **Retrieval and coalescing run in every configuration, configuration 1 included.** A miss retrieves, then generates
+  through coalescing and admission with the retrieved chunk IDs, so answers differ between configurations only by a cache
+  decision. Coalescing is admission behaviour, not cache: without it the number of generations of configuration 1 would
+  depend on the load generator's concurrency.
+- **Two record keys, on every record, never null:** `search_scope` (`none`, `cache`, `product`, `namespace`) and
+  `cache_writes` (`on`, `off`). The first tells 3 from 3′; the second is the static-cache arm's filter for M15. A log
+  without them reads as `namespace` and `on`.
+- **`CACHE_WRITES=on|off`**, unset meaning `on`. `off` is the static-cache arm: every exit path writes nothing (no `Put`,
+  `PutTier2`, LRU touch, trim, `hit_count` bump or registration). Configuration 1 always runs with writes off, and
+  `CACHE_WRITES=on` with it stops the gateway.
+- **A gateway that finds `idx:cache` without the `product_id` field stops at start.** `EnsureCacheIndex` cannot add a
+  field to an index that exists, and a 3′ search on such an index would return nothing with no error.
+- **The contract text is brought into line.** I8 and I11 become one rule (configuration 5 takes any of ADR-016's three
+  arms); I12 extends to configuration 5 and the gateway checks it at start; a new invariant, I16, holds the search scope and
+  the write mode (I14 was already the scope arm).
+- **`3p` is a label.** `point_metrics.py` labels a run with `config_id` 3 and `search_scope` `product` as `"3p"`, the
+  label `select_point.py` reads, so 3 and 3′ are never pooled. Its sha256 changes (Entry 20 of `preregistration.md`);
+  counting does not.
+- **Rationale.** Configurations 1, 2, 3 and 3′ could not be measured until a label chose a path. Headline B compares 4 with
+  3, and 3′ beside it (ADR-034): with a label that did nothing, "3" would have been 4 again and the gain near 0. Each
+  silent failure has a refusal at start or a test: a mistyped value, an unset value in a measured run, an arm the
+  configuration cannot have, an old index, a write in the static arm.
+- **Alternatives.**
+  - **Five handler types behind an interface.** Not taken: it copies the 400 lines of `Ask`'s exit-path logic (the deferred
+    record, shedding, coalescing, abandonment) five times, and every copy can drift. One handler with a configuration field
+    keeps the miss path as one piece of code.
+  - **Let `CONFIG_ID` stay a label and run each baseline offline.** Not taken: the generation count, the capacity bound and
+    the records of a baseline come from a served path, not from a replay of configuration 4's records.
+- **Consequences.**
+  - Configurations 1, 2, 3 and 3′ become measurable for the first time. M15 has a script (`provenance_join.py`) and a digest
+    tool (`make cache-digest`) to show a write-disabled run changed nothing.
+  - **A live `idx:cache` made before this item must be dropped once** (`redis-cli FT.DROPINDEX idx:cache`, without `DD`,
+    after `make cache-reset`). The gateway tells the operator so and stops until it is.
+  - **Measured by the trail's test** (`config45_test.go`): at `mutation: off`, configurations 4 and 5 give equal records in
+    each of the three arms, with `request_id`, `ts`, `config_id` and the timings left out. ADR-033's open point reads yes
+    for that test's requests; `design.md` §4 of the trail holds the result.
+  - **New frozen values:** the six `CONFIG_ID` values and the unset rule; the arms of 1 to 3; the two record keys and their
+    reading rule; `CACHE_WRITES`; the `idx:cache` schema's one TAG field (FLAT, COSINE and 768 do not change).
+  - **Unchanged:** configuration 4's served rule, `τ_s`, the MIXED band, the τ grid, the scope arm (`KEEP OFF`), the gRPC
+    seam and the `.proto`.
+- **Invalidates:** none — no run selected a path. The seven runs in `experiments/results/` are labelled 4 and served
+  configuration 4's path; they read as `search_scope: namespace` and `cache_writes: on`. Each also registered
+  dependencies, which change nothing served at `mutation: off`.

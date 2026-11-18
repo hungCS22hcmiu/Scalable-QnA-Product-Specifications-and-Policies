@@ -30,6 +30,9 @@ const (
 
 	vectorFieldName = "embedding"
 	distanceAlias   = "dist"
+
+	// productIDField is the hash field and the TAG that hold Tier2Entry.ProductID.
+	productIDField = "product_id"
 )
 
 // Tier2Entry is the t2:{entry_id} hash of interfaces.md D.
@@ -58,6 +61,13 @@ type Tier2Entry struct {
 	// as recorded provenance for reuse/ to judge.
 	Namespace string
 	Lane      string
+
+	// ProductID is the request's product_id as the miss path received it, "" when the request had none
+	// (item 6.0, ADR-036). It exists for configuration 3', whose search is "the nearest entry of the same
+	// product" (NearestTier2ForProduct), and it is indexed as a TAG for that. Like Namespace it is stored,
+	// never interpreted here. An entry written before this field has none, and CheckCacheIndex refuses a
+	// live index that lacks the field, so no 3' search can run against such a cache.
+	ProductID string
 
 	// Scope is where the entry may be served (item 6.0a, ADR-030): "product" (the namespace is
 	// "{policy_doc}@{product_id}", the key vector is the raw question vector) or "shared" (the namespace
@@ -117,6 +127,10 @@ func (s *Store) EnsureCacheIndex(ctx context.Context) error {
 		// namespaces collide silently.
 		&redis.FieldSchema{FieldName: "namespace", FieldType: redis.SearchFieldTypeTag},
 		&redis.FieldSchema{FieldName: "lane", FieldType: redis.SearchFieldTypeTag},
+		// TAG, for the same reason as namespace: a product id is an identifier compared for equality
+		// (item 6.0, ADR-036). Configuration 3' filters on it. FLAT, COSINE and the dimension above do
+		// not change.
+		&redis.FieldSchema{FieldName: productIDField, FieldType: redis.SearchFieldTypeTag},
 	).Err()
 
 	// "Already exists" is not "ready": the other creator's scan may still be running.
@@ -186,6 +200,7 @@ func (s *Store) PutTier2(ctx context.Context, e Tier2Entry, vec []float32) error
 		"created_at":       e.CreatedAt.Format(time.RFC3339),
 		"namespace":        e.Namespace,
 		"lane":             e.Lane,
+		productIDField:     e.ProductID,
 		"scope":            storedScope(e.Scope),
 	}).Err()
 }
@@ -228,6 +243,39 @@ func (s *Store) NearestTier2InNamespace(ctx context.Context, vec []float32, name
 	return s.nearest(ctx, "(@namespace:{"+escapeTag(namespace)+"})", vec, k)
 }
 
+// NearestTier2ForProduct returns the k nearest entries WITHIN one product, as a RediSearch hybrid query
+// (`(@product_id:{id})=>[KNN k ...]`). It is the search of configuration 3' (item 6.0, ADR-034): same product,
+// whatever the policy document. Like NearestTier2InNamespace it returns candidates and decides nothing.
+//
+// An empty productID is UNMATCHABLE, never a wildcard, as an empty namespace is: returning the whole cache
+// would turn "the same product" into "any product". The value goes through escapeTag, because a product id
+// holds "-" and that is query syntax.
+func (s *Store) NearestTier2ForProduct(ctx context.Context, vec []float32, productID string, k int) ([]Candidate, error) {
+	if productID == "" {
+		return nil, nil
+	}
+	return s.nearest(ctx, "(@"+productIDField+":{"+escapeTag(productID)+"})", vec, k)
+}
+
+// CheckCacheIndex returns an error when idx:cache exists without the product_id field. EnsureCacheIndex
+// cannot add a field to an index that already exists ("already exists" is not an error to it), and an index
+// made before item 6.0 would answer every 3' search with nothing and no error: 3' would read as "product
+// scoping refuses everything". The gateway calls this right after EnsureCacheIndex and stops on an error.
+func (s *Store) CheckCacheIndex(ctx context.Context) error {
+	info, err := s.rdb.FTInfo(ctx, CacheIndexName).Result()
+	if err != nil {
+		return fmt.Errorf("cache: reading FT.INFO for %s: %w", CacheIndexName, err)
+	}
+	for _, a := range info.Attributes {
+		if a.Attribute == productIDField || a.Identifier == productIDField {
+			return nil
+		}
+	}
+	return fmt.Errorf("cache: %s has no %s field: it was made before configuration selection (item 6.0). "+
+		"Drop it without DD and restart the gateway: redis-cli FT.DROPINDEX %s",
+		CacheIndexName, productIDField, CacheIndexName)
+}
+
 // escapeTag escapes a TAG value for a RediSearch query. Namespaces are doc_ids joined by "|",
 // and both "-" and "|" are query syntax: unescaped, `product-headphones-03` parses as a negation
 // and matches nothing, silently, with every lookup becoming a miss and no error anywhere.
@@ -266,6 +314,7 @@ func (s *Store) nearest(ctx context.Context, filter string, vec []float32, k int
 				{FieldName: "created_at"},
 				{FieldName: "namespace"},
 				{FieldName: "lane"},
+				{FieldName: productIDField},
 				{FieldName: "scope"},
 			},
 		}).Result()
@@ -282,6 +331,7 @@ func (s *Store) nearest(ctx context.Context, filter string, vec []float32, k int
 			T1Key:     d.Fields["t1_key"],
 			Namespace: d.Fields["namespace"],
 			Lane:      d.Fields["lane"],
+			ProductID: d.Fields[productIDField],
 			Scope:     storedScope(d.Fields["scope"]), // an entry from before the arm has none: product
 		}
 		if raw := d.Fields["source_chunk_ids"]; raw != "" {

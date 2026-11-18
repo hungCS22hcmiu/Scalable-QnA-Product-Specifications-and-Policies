@@ -48,6 +48,20 @@ type Record struct {
 	// it was empty would read as the wrong thing.
 	MixedLane string `json:"mixed_lane"`
 
+	// SearchScope is what the Tier-2 search covered (interfaces.md H v0.39, ADR-036), on EVERY record,
+	// written by the handler from its one configuration: "none" (configurations 1 and 2: no search),
+	// "cache" (3: the whole cache), "product" (3': one product) or "namespace" (4 and 5). It tells 3 from 3'
+	// and checks config_id (invariant I14). A plain string so this package keeps importing nothing from
+	// the repository, and WITHOUT omitempty: the reading rule for old logs keys on presence (no key reads
+	// as "namespace"), so a record that lost the key when it was empty would read as the wrong thing.
+	SearchScope string `json:"search_scope"`
+
+	// CacheWrites is "on" or "off" (interfaces.md H v0.39, ADR-036), on EVERY record: "off" when the run
+	// wrote nothing to the cache (configuration 1, or the static arm, CACHE_WRITES=off). It is the filter
+	// the M15 join uses to accept only write-disabled runs. A plain string, and WITHOUT omitempty: no key
+	// reads as "on" in an old log, so a record that lost the key would read as the wrong thing.
+	CacheWrites string `json:"cache_writes"`
+
 	QueryRaw        string  `json:"query_raw"`
 	QueryNormalized string  `json:"query_normalized"`
 	T1Key           string  `json:"t1_key"`

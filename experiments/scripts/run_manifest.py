@@ -37,10 +37,28 @@ ROOT = Path(__file__).resolve().parents[2]
 RESULTS_DIR = Path(os.environ.get("RESULTS_DIR") or ROOT / "experiments" / "results")
 GATEWAY_PORT = 8080
 SPLITS = ("validation", "test")
-ARM_KEYS = ("config_id", "mutation", "support_gate", "mixed_lane", "scope_arm")
-# `scope_arm` exists from item 6.0a. A run from before it has no such key in its records or its log, and
-# its arms stay four; a run that has it in one place must have it in the other, and the two must agree.
-OPTIONAL_ARM_KEYS = ("scope_arm",)
+ARM_KEYS = (
+    "config_id",
+    "mutation",
+    "support_gate",
+    "mixed_lane",
+    "scope_arm",
+    "search_scope",
+    "cache_writes",
+)
+# `scope_arm` exists from item 6.0a, and `search_scope` and `cache_writes` from item 6.0 (interfaces.md H v0.39).
+# A run from before one of them has no such key in its records or its log, and its arms stay without it; a run that
+# has it in one place must have it in the other, and the two must agree. (Read as a reader of an old log: no
+# `search_scope` is "namespace" and no `cache_writes` is "on", but the manifest records what the run said.)
+OPTIONAL_ARM_KEYS = ("scope_arm", "search_scope", "cache_writes")
+# The arms the gateway's start log also states, and that a record must agree with.
+LOG_ARM_KEYS = (
+    "support_gate",
+    "mixed_lane",
+    "scope_arm",
+    "search_scope",
+    "cache_writes",
+)
 HITS = ("TIER1_HIT", "TIER2_HIT")
 MANIFEST_VERSION = 1
 
@@ -115,11 +133,11 @@ def read_records(run_dir: Path) -> list[dict]:
 
 
 def arms(records: list[dict]) -> dict:
-    """`config_id, mutation, support_gate, mixed_lane` and, from item 6.0a, `scope_arm`, read from the
-    records (ADR-010).
+    """`config_id, mutation, support_gate, mixed_lane` and, from item 6.0a, `scope_arm`, and from item 6.0
+    `search_scope` and `cache_writes`, read from the records (ADR-010).
 
-    Raises when one differs across records, or when a record does not carry the key. `scope_arm` alone
-    may be absent from every record (an older run); then it is left out.
+    Raises when one differs across records, or when a record does not carry the key. The three optional keys
+    may be absent from every record (an older run); then they are left out.
     """
     if not records:
         raise ManifestError("there are no records to read the arms from")
@@ -203,6 +221,24 @@ def parse_gateway_log(text: str, run_id: str) -> dict:
     )
     if scope_arm is not None:
         out["scope_arm"] = scope_arm
+    # From item 6.0 one more start-up line reads `config_id=… search_scope=… cache_writes=…`. An older log has
+    # none, and then the two keys are left out.
+    search_scope = _single(
+        r"gateway: config_id=\d+ search_scope=(none|cache|product|namespace) cache_writes=(?:on|off)\b",
+        text,
+        "search_scope",
+        optional=True,
+    )
+    if search_scope is not None:
+        out["search_scope"] = search_scope
+    cache_writes = _single(
+        r"gateway: config_id=\d+ search_scope=\S+ cache_writes=(on|off)\b",
+        text,
+        "cache_writes",
+        optional=True,
+    )
+    if cache_writes is not None:
+        out["cache_writes"] = cache_writes
     return out
 
 
@@ -273,9 +309,9 @@ def build_manifest(
     records = read_records(run_dir)
     run_arms = arms(records)
     log = parse_gateway_log(Path(log_path).read_text(), run_dir.name)
-    for key in ("support_gate", "mixed_lane", "scope_arm"):
+    for key in LOG_ARM_KEYS:
         if key in OPTIONAL_ARM_KEYS and key not in log and key not in run_arms:
-            continue  # a run from before item 6.0a
+            continue  # a run from before the key existed
         if log.get(key) != run_arms.get(key):
             raise ManifestError(
                 f"the gateway log says {key}={log.get(key)} but the records say {run_arms.get(key)}"
@@ -366,9 +402,9 @@ def manifest_problems(
             log = parse_gateway_log(Path(log_path).read_text(), run_dir.name)
         except (ManifestError, OSError) as e:
             return [*problems, f"gateway log: {e}"]
-        for key in ("support_gate", "mixed_lane", "scope_arm"):
+        for key in LOG_ARM_KEYS:
             if key in OPTIONAL_ARM_KEYS and key not in log and key not in run_arms:
-                continue  # a run from before item 6.0a
+                continue  # a run from before the key existed
             if log.get(key) != run_arms.get(key):
                 problems.append(
                     f"the gateway log says {key}={log.get(key)}, the records say {run_arms.get(key)}"

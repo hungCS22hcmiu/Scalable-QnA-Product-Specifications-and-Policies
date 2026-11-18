@@ -284,6 +284,17 @@ def slice_members(raw: list[dict], workload: list[dict]) -> dict[str, list[dict]
 # =================================================================================================
 # A point
 # =================================================================================================
+def config_label(arms: dict) -> str:
+    """The configuration as `select_point.py` reads it: `"3p"` for configuration 3' (a run with `config_id` 3
+    whose records say `search_scope` `product`, item 6.0, ADR-034), else `config_id` as text. Configurations 3
+    and 3' are two baselines and are never pooled. A manifest with no `search_scope` (a run from before item
+    6.0) is read as it always was. Counting does not change: this is a label."""
+    config_id = arms.get("config_id")
+    if str(config_id) == "3" and arms.get("search_scope") == "product":
+        return "3p"
+    return str(config_id)
+
+
 def point(run_dir: Path, floor: dict, workload: Path | None = None) -> dict:
     """Every number of one run: its arms and tau, the requests, hits by tier, a' and absolute M08 (each with
     its correction), M20, the layers, `UNPARSED`, `rates_reportable` and, with a `workload` file, `slices`.
@@ -304,7 +315,7 @@ def point(run_dir: Path, floor: dict, workload: Path | None = None) -> dict:
     wl = manifest.get("workload") or {}
     out = {
         "run_id": manifest.get("run_id") or run_dir.name,
-        "config": str(arms.get("config_id")),
+        "config": config_label(arms),
         "arms": arms,
         "tau": (manifest.get("cache") or {}).get("tau_run"),
         "workload": {

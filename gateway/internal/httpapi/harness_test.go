@@ -329,6 +329,32 @@ func (s *fakeStore) NearestTier2InNamespace(_ context.Context, vec []float32, na
 	return s.nearest(vec, k, func(e cache.Tier2Entry) bool { return e.Namespace == namespace }), nil
 }
 
+// NearestTier2 and NearestTier2ForProduct are the searches of configurations 3 and 3'. This seam was added by
+// docs/work/2026-11-17-config-selection (item 6.0, plan step 1.5), as this file's header allows: the
+// cacheStore interface gained both methods. Each counts its call through enter, like every other method.
+// NearestTier2 matches every entry. NearestTier2ForProduct matches the entries of one ProductID, and an empty
+// id matches nothing, as the real store does (cache/tier2.go).
+func (s *fakeStore) NearestTier2(_ context.Context, vec []float32, k int) ([]cache.Candidate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.enter("NearestTier2"); err != nil {
+		return nil, err
+	}
+	return s.nearest(vec, k, func(cache.Tier2Entry) bool { return true }), nil
+}
+
+func (s *fakeStore) NearestTier2ForProduct(_ context.Context, vec []float32, productID string, k int) ([]cache.Candidate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.enter("NearestTier2ForProduct"); err != nil {
+		return nil, err
+	}
+	if productID == "" { // never everything (tier2.go)
+		return nil, nil
+	}
+	return s.nearest(vec, k, func(e cache.Tier2Entry) bool { return e.ProductID == productID }), nil
+}
+
 func (s *fakeStore) nearest(vec []float32, k int, keep func(cache.Tier2Entry) bool) []cache.Candidate {
 	var out []cache.Candidate
 	for _, r := range s.t2 {

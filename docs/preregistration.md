@@ -667,3 +667,28 @@ noise floor's `floor.json`.
 **The end-to-end run.** `2026-11-16T20-16-46_cfg4_v2-smoke-explore` (configuration 4, mutation off, gate off, scope arm
 off, capacity 346) replayed all 1,385 validation queries, `admissible: true`, judged with 0 unparsed. It is a functional
 check of the `v2` pipeline, not a look at any pre-registered contrast; its counts are in the trail.
+
+## Entry 20 — 2026-11-18 00:53 +0700 — `point_metrics.py` labels configuration 3′ as `3p` (item 6.0)
+
+Written after item 6.0 built the paths of the five configurations and before the sweep of item 6.2 runs. Item 6.0 of
+`super-plan.md`; trail `docs/work/2026-11-17-config-selection/`; ADR-034 and ADR-036. It cites Entries 9–19 and edits none
+of them. Counts and hashes only: no question, answer or evidence text is in this entry. Every number is `citable: no`.
+
+**The code.** `experiments/scripts/point_metrics.py`, sha256 **`dc63268ffb291293342acd0943c8c7d7e14b0814af6d8ad6e4afbe59c61c52eb`**. Entry 19 pinned
+`16830081b374b6e9222223d2f10b859b8a790d627adf23b865cab00a2e8023b1`. The only change is one label: `config_label` gives
+`"3p"` when a manifest's `arms.config_id` is 3 and `arms.search_scope` is `product`, and `str(config_id)` otherwise, as it
+did before. Counting is unchanged: a′, absolute M08, M20, the layers, the slices and every correction are as Entry 9 and
+Entry 19 say.
+
+**The reason.** Configuration 3 (similarity over the whole cache) and configuration 3′ (similarity within the product) are
+both `config_id` 3 in a record, and only `search_scope` tells them apart (`interfaces.md` v0.39). `select_point.py` builds
+one frontier per `config` label and reads `"3p"` as the second baseline (Entry 11, ADR-034). With the label `"3"` for both,
+the runs of two baselines would be pooled into one frontier and print a plausible number. Pinned by
+`experiments/tests/test_point_metrics_3p.py`, which also shows that a manifest from before item 6.0 (no `search_scope`)
+reads as it always did, so none of the seven earlier runs changes its label.
+
+**The other pinned files** are equal to their pins today (checked 2026-11-18): `select_point.py` (Entry 11, `9d0b6dcd…`),
+`reuse_oracle.py` (Entry 18, `a41616a6…`), the judge's prompt (`5e827704…`) and the reference prompt (`3e224f45…`),
+`retrieve.py` (`22ddbce2…`), the scope cases `contracts/scope/cases.json` (`33483c22…`), `scope-calibrate.json`
+(`ca1611e4…`), the noise floor's `floor.json` (`ca82488e…`), `data/v2-freeze.json` (`721d1c49…`) and the two `v2`
+reference sets' `index.jsonl` (`7f2403b1…`, `506d96ff…`). Entries 9–14 still hash to `entries-9-14.sha` (`5e6dc968…`).

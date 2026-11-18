@@ -188,6 +188,74 @@ func (h *Handler) tryTier2(ctx context.Context, productID string, vec []float32,
 	return out
 }
 
+// trySimilarity is the Tier-2 path of configurations 3 and 3' (item 6.0, ADR-019, ADR-033, ADR-034, ADR-036): the
+// nearest entry and similarity >= tau, with no namespace term and no support gate. Configuration 3 searches the
+// whole cache (SearchCache) and 3' only the entries of the request's product (SearchProduct); the rule is the
+// same function, reuse.Thresholds.DecideSimilarity, so every reuse decision stays in reuse/.
+//
+// Unlike tryTier2 it needs no retrieval to decide: the search runs whenever the embedding exists, even when
+// retrieval failed or returned no chunks. The containment counterfactual (source_overlap) is still computed when
+// retrieval returned chunks, so a configuration 3 record carries the same counterfactual as a configuration 4 one.
+// There is no lane (query_lane stays null) and no namespace: reuse_rule says "similarity".
+//
+// The cause comes from Thresholds.Judge with GateOff and a decision whose Match is true, so only NONE or
+// SIMILARITY can come out. A nil Deps skips the tombstone check; a non-nil one runs it as productCandidate
+// does. Every failure degrades to a miss with SearchFailed set, as in tryTier2.
+func (h *Handler) trySimilarity(ctx context.Context, productID string, vec []float32, retrieved *ragclient.RetrieveResult, t *stageTimings) tier2Outcome {
+	if vec == nil {
+		return tier2Outcome{}
+	}
+
+	var out tier2Outcome
+	searchStart := time.Now()
+	var found []cache.Candidate
+	var err error
+	if h.searchScope() == SearchProduct {
+		found, err = h.Cache.NearestTier2ForProduct(ctx, vec, productID, 1)
+	} else {
+		found, err = h.Cache.NearestTier2(ctx, vec, 1)
+	}
+	t.Search += time.Since(searchStart)
+	if err != nil {
+		log.Printf("gateway: tier-2 similarity search failed, degrading to MISS: %v", err)
+		out.SearchFailed = true
+		return out
+	}
+	if len(found) == 0 {
+		return out
+	}
+	c := found[0]
+
+	if h.Deps != nil && h.Deps.Invalidated(c.Entry.EntryID) {
+		out.InvalidatedEntryID = c.Entry.EntryID
+		return out
+	}
+
+	j := judgedCandidate{NSDecision: h.Thresholds.DecideSimilarity(c.Similarity)}
+	var chunkIDs, texts []string
+	if retrieved != nil {
+		chunkIDs, texts = retrieved.ChunkIDs, retrieved.Texts
+	}
+	// The band, in the positive form so that NaN stays out, and the containment counterfactual: both only
+	// when retrieval returned chunks to compare against.
+	if len(chunkIDs) > 0 && c.Similarity >= j.NSDecision.Tau {
+		j.EnteredBand = true
+		j.Decision = h.Thresholds.Decide(c.Similarity, chunkIDs, c.Entry.SourceChunkIDs)
+		j.NSDecision.Overlap = j.Decision.Overlap
+	}
+	judgement := h.Thresholds.Judge(reuse.GateOff, j.NSDecision, c.Similarity, c.Entry.Answer, texts, chunkIDs)
+	j.Cause, j.Support, j.Served = judgement.Cause, judgement.Support, judgement.Served()
+
+	out.apply(c, j)
+	if j.Served {
+		// A served candidate is a product-scope hit in the record's sense (interfaces.md H: hit_scope is
+		// "product" or "shared" on a TIER2_HIT): it was written under its own raw question vector.
+		out.HitScope = hitScopeProduct
+	}
+	h.logCascade("similarity", out.QueryLane, "", c, j, retrieved) // no lane, no namespace
+	return out
+}
+
 // judge runs the lane rule, the containment counterfactual and the cause for ONE candidate. `shared`
 // makes the rule hold the candidate to TauP instead of Tau (reuse.LaneInput.Shared).
 func (h *Handler) judge(c cache.Candidate, queryLane reuse.Lane, queryNS string, shared bool, retrieved *ragclient.RetrieveResult) judgedCandidate {
@@ -333,7 +401,16 @@ func (h *Handler) logCascade(scope string, lane reuse.Lane, queryNS string, c ca
 		j.NSDecision.Reuse, j.NSDecision.Rule, j.NSDecision.LaneMatch, j.NSDecision.Tau,
 		j.EnteredBand, j.Decision.Reuse, j.Decision.Overlap,
 		j.Cause, h.SupportGate, supportSummary(j.Support),
-		retrieved.ChunkIDs, c.Entry.SourceChunkIDs)
+		retrievedIDs(retrieved), c.Entry.SourceChunkIDs)
+}
+
+// retrievedIDs is the retrieval's chunk IDs for a log line, nil when retrieval failed. Only trySimilarity can
+// log a candidate without a retrieval.
+func retrievedIDs(r *ragclient.RetrieveResult) []string {
+	if r == nil {
+		return nil
+	}
+	return r.ChunkIDs
 }
 
 // supportSummary renders the gate's verdicts for the cascade's log line. It is a log line only; the
