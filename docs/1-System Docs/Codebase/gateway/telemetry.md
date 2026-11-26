@@ -1,6 +1,6 @@
 # `gateway/internal/telemetry/` — the evaluation log and the answer store
 
-**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `evallog.go` (417 lines), `doc.go`, and seven test
+**Describes:** commit `4c1affe` (14 Nov 2026); `evallog.go` re-checked at `7c36acb` (18 Nov 2026) for item 6.0. **Files:** `evallog.go` (417 lines), `doc.go`, and seven test
 files. Governing contract: `interfaces.md` §H. The field-by-field meaning of the record is in §H; this doc
 explains how it is written.
 
@@ -42,6 +42,17 @@ no such keys at all, so key presence tells the two eras apart.
 | `shared_similarity`, `shared_refusal_cause` | the shared candidate's similarity and cause, when the scope arm's second search found one; `null` otherwise |
 
 They are pinned by `httpapi/scope_test.go`, not by a test in this package.
+
+**The two fields of configuration selection** (`interfaces.md` §H v0.39, item 6.0, ADR-036). On **every** record, never
+null, no `omitempty`. A log from before them has no such keys, and the reading rule keys on that: no key reads as
+`namespace` and `on`.
+
+| Field | Value |
+| :--- | :--- |
+| `search_scope` | what the Tier-2 search covered: `none` (configurations 1 and 2), `cache` (3), `product` (3′) or `namespace` (4 and 5). It is the only field that tells 3 from 3′, which both have `config_id` 3 (invariant I16) |
+| `cache_writes` | `off` when the run wrote nothing to the cache (configuration 1, or `CACHE_WRITES=off`, the static arm); `on` otherwise. The M15 join accepts only write-disabled runs |
+
+They are pinned by `httpapi/config_paths_test.go` and `writes_off_test.go`.
 
 **`SetAnswer(text)`** is the **only** way a record gets an answer. It sets the hash and the text from one value,
 so they cannot differ. An empty answer is a real answer (it hashes to the empty string's digest); an empty

@@ -1,8 +1,9 @@
 # `gateway/cmd/gateway/` — start-up, configuration and shutdown
 
-**Describes:** commit `4c1affe` (14 Nov 2026). Since 30 Oct: the scope arm's settings (ADR-030), the shutdown that
-waits for requests in flight (`29da622`), and the last line `gateway: run ended cleanly` (`4c1affe`). **Files:**
-`main.go` (691 lines) and eleven test files.
+**Describes:** commit `7c36acb` (18 Nov 2026). Since 30 Oct: the scope arm's settings (ADR-030), the shutdown that
+waits for requests in flight (`29da622`), the last line `gateway: run ended cleanly` (`4c1affe`), and configuration
+selection (item 6.0, ADR-036: `CONFIG_ID` chooses the path, `CACHE_WRITES`, the index check, invalidation wired in
+configuration 5 only). **Files:** `main.go` (817 lines) and thirteen test files.
 
 ## 1. Purpose
 
@@ -14,20 +15,23 @@ admissible**. It serves **C3**: a run that was configured wrong, or lost records
 
 - It imports `httpapi` and every leaf package `httpapi` uses except `coalesce` (`docs/architecture.md` §2).
 - `main()` itself has **no test**. Every rule that can be tested is a pure function next to it
-  (`retiredEnv`, `gateFromEnv`, `bandFromEnv`, `epochFromEnv`, `mutationFromEnv`, `scopeFromEnv`, `checkDocMeta`,
-  `incomplete`, `finishRun`, `runEnd.clean`). Three Go tests read `main.go`'s source to check the wiring and the order
-  of the shutdown, and a pytest (`experiments/tests/test_run_manifest_end.py`) checks that `main.go` still prints every
-  line that rule 6 reads.
+  (`retiredEnv`, `gateFromEnv`, `bandFromEnv`, `epochFromEnv`, `mutationFromEnv`, `scopeFromEnv`, `configFromEnv`,
+  `checkConfigArms`, `writesFromEnv`, `checkDocMeta`, `incomplete`, `finishRun`, `runEnd.clean`). Seven Go test files read
+  `main.go`'s source to check the wiring and the order of the start and the shutdown, and a pytest
+  (`experiments/tests/test_run_manifest_end.py`) checks that `main.go` still prints every line that rule 6 reads.
 
 ## 3. `main.go`
 
 ### Start-up order
 
 1. **Refuse retired or bad settings**, before Redis, the log or the port is opened: `retiredEnv`, then
-   `gateFromEnv`, `bandFromEnv`, `epochFromEnv`, `mutationFromEnv` and `scopeFromEnv`. A typo burns no run ID.
+   `gateFromEnv`, `bandFromEnv`, `epochFromEnv`, `mutationFromEnv` and `scopeFromEnv`, then the configuration (item
+   6.0): `configFromEnv`, `checkConfigArms` and `writesFromEnv` (below). A typo burns no run ID.
 2. Connect to Redis and dial the RAG service (`ragclient.New`).
 3. `cache.NewStore` and **`EnsureCacheIndex`**: create `idx:cache` if needed and **wait until it is complete**; a
-   scan longer than 10 s stops the gateway.
+   scan longer than 10 s stops the gateway. Then **`CheckCacheIndex`**: an index made before item 6.0 has no
+   `product_id` field, and `EnsureCacheIndex` cannot add one, so a 3′ search would find nothing with no error. The
+   gateway stops and prints the fix (`redis-cli FT.DROPINDEX idx:cache`, without `DD`, after `make cache-reset`).
 4. **Only with the scope arm on:** `store.LoadDocMeta` reads every `docmeta:*` hash once, and `checkDocMeta` stops the
    start if no product has metadata or a product has no title vector (run `make docmeta` first). Without that check
    the arm would silently fall back to product scope and measure nothing under its own label. With the arm off,
@@ -36,11 +40,14 @@ admissible**. It serves **C3**: a run that was configured wrong, or lost records
 6. The embedder, the thresholds, the lane band and the scope arm (one line: `lane_band=… mixed_lane=… scope_arm=…
    tau_p=…`, which `run_manifest.py` reads), the admission pool, the cache capacity and the evaluation log, each
    **logged** at start with what it means.
-7. Build the handler and set **every** dependency on it. `Deps`, `Epoch` and `Invalidator` are always set:
-   without them the gateway would register nothing, never discard a stale write-back, or answer 503 to every
-   edit, all with no error.
-8. Print the support-gate arm **read back from the handler**, not from the parsed variable, so a forgotten
-   assignment would show.
+7. Build the handler and set its dependencies. `ConfigID`, `ProductBaseline` and `WritesOff` are set **only** from
+   `configFromEnv` and `writesFromEnv`'s results (a test reads the file for it). **`Deps`, `Epoch` and `Invalidator`
+   are set together, and only in configuration 5** (ADR-036): configurations 1 to 4 register no dependency, skip the
+   epoch guard and answer 503 to `/invalidate`. In configuration 5 none of the three may be missing: without one the
+   gateway would register nothing, never discard a stale write-back, or answer 503 to every edit, all with no error.
+8. Print the support-gate arm and the line `gateway: config_id=… search_scope=… cache_writes=…`, both **read back
+   from the handler**, not from the parsed variables, so a forgotten assignment would show. `run_manifest.py` reads
+   the second line and compares it with the records.
 9. Register the routes (`/ask`, `/invalidate`, `/products`, `/stats`, and the UI at `/` when `UI_DIR` holds an
    `index.html`) and serve.
 
@@ -65,13 +72,20 @@ admissible**. It serves **C3**: a run that was configured wrong, or lost records
 | `CACHE_CAPACITY` | 0 (unbounded) | entries, LRU, enforced by the gateway; unbounded is logged as giving upper-bound hit rates |
 | `RUN_ID` | "" | empty turns the evaluation log off (`make dev`); a reused ID stops the gateway (write-once) |
 | `RESULTS_DIR` | `experiments/results` | where `{RUN_ID}/raw/` goes |
-| `CONFIG_ID` | 0 | **a label only** until item 6.0; not an integer stops the gateway |
+| `CONFIG_ID` | 5, **only without `RUN_ID`** | **chooses the served path and labels every record** (item 6.0, ADR-036). Exactly `1`, `2`, `3`, `3p`, `4` or `5`; `3p` is configuration 3′ (`config_id` 3, the product-scoped search). `0`, `6`, `3P`, `3'`, ` 3` and set-but-empty stop the gateway. Unset with `RUN_ID` set also stops it: a measured run must name its configuration |
+| `CACHE_WRITES` | `on` (unset) | exactly `on` or `off`; `off` is the static-cache arm (reads the cache, writes nothing). Configuration 1 always writes nothing, and `CACHE_WRITES=on` with it stops the gateway |
 | `MUTATION` | `off` (unset) | **a label only** (no edit runs because of it); exactly `on` or `off`, anything else stops the gateway (`interfaces.md` v0.25) |
 | `UI_DIR` | "" | the built demo page |
 
-**Why `SUPPORT_GATE`, the lane band, the epoch file, `MUTATION` and `SCOPE_ARM` use `os.LookupEnv`.** `getenv` reads
-an empty value as unset, so `SUPPORT_GATE=` would quietly run the default arm under a run ID meant for the other.
-These five tell "unset" from "set but empty" and refuse the second.
+**Why `SUPPORT_GATE`, the lane band, the epoch file, `MUTATION`, `SCOPE_ARM`, `CONFIG_ID` and `CACHE_WRITES` use
+`os.LookupEnv`.** `getenv` reads an empty value as unset, so `SUPPORT_GATE=` would quietly run the default arm under a
+run ID meant for the other. These seven tell "unset" from "set but empty" and refuse the second.
+
+**The arm rules of each configuration** (`checkConfigArms`). Configurations 1, 2, 3 and 3′ have no support gate, no
+MIXED lane and no scope arm: `SUPPORT_GATE` must be unset or `off`, `LANE_SIGMA_HI` must leave the band closed, and
+`SCOPE_ARM` must be off, or the gateway stops. They get the gate off, so their records say `support_gate: "off"`.
+Configurations 4 and 5 keep the arm as parsed, and the gate off with MIXED on (invariant I12, an arm no ADR
+defines) stops the gateway at start.
 
 ### Shutdown order, and the run verdict
 
@@ -131,13 +145,19 @@ can own paths like `/p/{doc_id}`. The UI is served by the gateway, so no Node pr
 | `TestFinishRunReadsTheCountersAfterTheBufferHasDrained` and three more `TestFinishRun*` | close first, read the counters after |
 | `TestRunEndClean` | `clean()` is false for each of nine ways to lose something, true for a clean stop |
 | `TestMainPrintsRunEndedLast` | in `main.go`: `Shutdown` → wait → map → log → INCOMPLETE exit → the end line, printed once, guarded by `clean()` |
+| `TestConfigRefusals`, `TestConfigAcceptances`, `TestConfigErrorsReturnSafeValues` | item 6.0: every refused and accepted `CONFIG_ID`, arm and `CACHE_WRITES` setting; an error returns safe values |
+| `TestMainSetsInvalidationForConfigurationFiveOnly`, `TestMainFillsTheLabelFromTheParseOnly`, `TestMainPrintsTheStartLineAfterTheAssignments` | in `main.go`: the three invalidation fields are set together and only for 5; `ConfigID` comes only from the parse; the `config_id=…` line is printed after the assignments |
 
 **Not pinned by a test:** `scopeFromEnv` and `checkDocMeta`. The arm is off, so neither runs in a measured run today.
 
 ## 6. Silent failures to watch
 
-- **`CONFIG_ID` is a label only.** Setting `CONFIG_ID=1` still runs the full system: a record's `config_id` does not
-  yet name the path that ran (item 6.0). `MUTATION` is a label too, but since v0.25 only `on` or `off` is accepted.
+- **`MUTATION` is a label only**: no edit runs because of it; only `on` or `off` is accepted (v0.25). `CONFIG_ID`
+  is no longer a label only: since item 6.0 it chooses the path.
+- **A `make dev` run is configuration 5** (no `RUN_ID`, `CONFIG_ID` unset). That is right for a demo; a measured run
+  must name its configuration, or the gateway stops.
+- **The old index.** After item 6.0, a live `idx:cache` from before must be dropped once (without `DD`); the gateway
+  says so and stops until it is.
 - **`OLLAMA_NUM_PARALLEL` above 1** only warns. A measured run must check `permits` against `make env-check`'s
   `ENVELOPE` line.
 - **`CACHE_CAPACITY=0`** gives upper-bound hit rates. Set it to `round(0.25 × K)` for a measured run.
@@ -147,4 +167,4 @@ can own paths like `/p/{doc_id}`. The UI is served by the gateway, so no Node pr
 
 ## 7. Commit
 
-`4c1affe`.
+`7c36acb`.

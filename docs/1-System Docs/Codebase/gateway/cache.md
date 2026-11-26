@@ -1,6 +1,6 @@
 # `gateway/internal/cache/` — both cache tiers, the LRU bound and the purge script
 
-**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `key.go`, `normalize.go`, `entry.go`, `entry_id.go`,
+**Describes:** commit `4c1affe` (14 Nov 2026); `tier2.go` re-checked at `7c36acb` (18 Nov 2026) for item 6.0. **Files:** `key.go`, `normalize.go`, `entry.go`, `entry_id.go`,
 `store.go`, `tier2.go`, `capacity.go`, `purge.go`, `docmeta.go`, `doc.go` (881 lines in all), and 14 test files. Governing
 contract: `interfaces.md` §D. **Every Redis key and field** is described in `Redis-Data Structure.md` §4–§6;
 this doc explains the code that reads and writes them.
@@ -65,11 +65,18 @@ error.
 **`EnsureCacheIndex(ctx)`** creates `idx:cache` if absent, then **waits until the index is complete**
 (`waitIndexed`: no documents still indexing **and** 100 % indexed, up to 10 s). `FT.CREATE` returns at once and
 indexes existing `t2:*` hashes in the background; a KNN during that scan returns nothing or a wrong entry, with
-no error. The gateway runs this at every start.
+no error. The gateway runs this at every start. Since item 6.0 the index has one more TAG field, `product_id`
+(FLAT, COSINE and 768 do not change).
+
+**`CheckCacheIndex(ctx)`** (item 6.0) returns an error when `idx:cache` exists **without** `product_id`.
+`EnsureCacheIndex` treats "already exists" as success and cannot add a field, so an index made before item 6.0 would
+answer every 3′ search with nothing and no error. The gateway calls it right after `EnsureCacheIndex` and stops; the
+message names the fix (`redis-cli FT.DROPINDEX idx:cache`, without `DD`).
 
 **`Tier2Entry`** is the `t2:` hash (`Redis-Data Structure.md` §5.2). **`PutTier2(ctx, e, vec)`** writes it. The
 caller passes the same `entry_id` and `t1_key` it used for Tier 1, so both tiers share one identity. `vec` is the
-question vector, or, for a shared entry of the scope arm, the projected one.
+question vector, or, for a shared entry of the scope arm, the projected one. Since item 6.0 the hash also holds
+**`product_id`**, the request's product as the miss path received it; it is stored, never interpreted here.
 
 **`Scope`** (ADR-030) is stored as the plain field `scope`, **not indexed**: `namespace` is already a tag, and a shared
 entry differs only in its namespace string. `storedScope` writes only `product` or `shared` (anything else becomes
@@ -81,8 +88,14 @@ rule: `reuse/` checks the namespace again on whatever comes back. It replaced fe
 filtering in Go, which missed a good in-namespace entry at rank k + 1. An **empty namespace is refused without
 touching Redis**.
 
-**`NearestTier2(ctx, vec, k)`** searches the whole cache. **Nothing in the gateway calls it today**; it is the
-search configuration 3 (similarity alone, ADR-019) will use once item 6.0 builds configuration selection.
+**`NearestTier2(ctx, vec, k)`** searches the whole cache: the search of **configuration 3** (similarity alone,
+ADR-019), called by `httpapi`'s `trySimilarity` since item 6.0.
+
+**`NearestTier2ForProduct(ctx, vec, productID, k)`** (item 6.0) is the search of **configuration 3′**:
+`(@product_id:{id})=>[KNN k …]`, the nearest entries of one product, whatever the policy document. An **empty
+`productID` is refused without touching Redis**, as an empty namespace is: a wildcard would turn "the same product"
+into "any product". Tests: `TestNearestTier2ForProductReturnsOnlyThatProduct`, `TestPutTier2StoresProductID`,
+`TestCheckCacheIndexPassesOnTheNewIndexAndFailsOnAnOldOne`.
 
 **`escapeTag(v)`** escapes a TAG value: every character that is not a letter, a digit or `_` gets a `\`. Namespaces
 hold `-`, MIXED's `|` and POLICY's `@` (ADR-024), all query syntax: unescaped, `product-…` parses as a negation and
@@ -135,9 +148,10 @@ with no error. It lives here and not in `catalog/`, because `catalog/` is the de
 
 ## 4. Callers and callees
 
-- **`cmd/gateway/main.go`**: `NewStore(rdb, embed.Dim)`, `EnsureCacheIndex` at start, `LoadDocMeta` when the scope
+- **`cmd/gateway/main.go`**: `NewStore(rdb, embed.Dim)`, `EnsureCacheIndex` and `CheckCacheIndex` at start, `LoadDocMeta` when the scope
   arm is on, and passes the store to `deps.New` as the `Purger`.
-- **`httpapi`**: `Get` and `Put` (Tier 1), `NearestTier2InNamespace` (`cascade.go`), `PutTier2`, `Touch`,
+- **`httpapi`**: `Get` and `Put` (Tier 1), `NearestTier2InNamespace`, `NearestTier2` and `NearestTier2ForProduct`
+  (`cascade.go`), `PutTier2`, `Touch`,
   `TrimToCapacity` (after each write-back, with `CACHE_CAPACITY`), `BumpHitCount`, and `Put` with `Promotion`.
 - **`deps`**: `PurgeEntry`.
 

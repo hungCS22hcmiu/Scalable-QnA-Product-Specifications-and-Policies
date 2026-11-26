@@ -1,7 +1,10 @@
 # `experiments/scripts/` — the invalidation tools
 
-**Describes:** commit `4c1affe` (14 Nov 2026); the code last changed in `68d732e` (item 4.4). **Files:** `update_set.py` (224
-lines), `update_set_check.py` (836), `score_update_set.py` (182), `epoch_race_check.py` (597), `cache_reset.py` (136).
+**Describes:** commit `4c1affe` (14 Nov 2026); the code last changed in `68d732e` (item 4.4), plus one fix on 21 Nov 2026:
+`update_set_check.py` and `epoch_race_check.py` now start their gateway with `CONFIG_ID=5`. Since `7c36acb` a gateway
+given a `RUN_ID` without a `CONFIG_ID` refuses to start, and only configuration 5 purges (ADR-036). **Files:**
+`update_set.py` (224 lines), `update_set_check.py` (839), `score_update_set.py` (182), `epoch_race_check.py` (600),
+`cache_reset.py` (136).
 **The system view** is in [`Invalidation.md`](../../Cache_Invalidation/Invalidation.md) and
 [`Update set.md`](../../Cache_Invalidation/Update%20set.md); this doc says what each script does.
 

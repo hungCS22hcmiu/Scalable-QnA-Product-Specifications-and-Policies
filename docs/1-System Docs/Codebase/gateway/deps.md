@@ -107,7 +107,10 @@ kept, because it still holds the Tier-1 key. Each failed step is counted in `Pur
 ## 5. Callers and callees
 
 - **`cmd/gateway/main.go`**: `deps.New(rdb, store, 1024)`, `SetEpochSource(epochFile)`, and at shutdown
-  `Close`, then logs `Dropped`, `RegisterErrors`, `PurgeErrors` and `LateDiscards` when non-zero.
+  `Close`, then logs `Dropped`, `RegisterErrors`, `PurgeErrors` and `LateDiscards` when non-zero. The map is always
+  built, but since item 6.0 it is **handed to the handler in configuration 5 only** (`if configID == 5`, ADR-036).
+  In configurations 1 to 4, nothing registers, nothing is refused as invalidated, and `/invalidate` answers 503
+  (checked at `7c36acb`, 21 Nov 2026).
 - **`httpapi`**: `Register` after each write-back (`handler.go`); `Invalidated` on a Tier-1 hit (`handler.go`)
   and on a Tier-2 candidate (`cascade.go`); `InvalidateWait` in `POST /invalidate` (`invalidate.go`).
 - **Calls** Redis, and `cache.Store.PurgeEntry` through `Purger`.

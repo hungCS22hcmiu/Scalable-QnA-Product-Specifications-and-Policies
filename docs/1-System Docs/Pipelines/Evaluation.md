@@ -58,7 +58,7 @@ method before the data is what stops a threshold being tuned to make a headline 
 
 **② The run identity.** A run is named by **`(config_id, mutation)`** and its arms (`support_gate`, `mixed_lane`,
 `scope_arm`), all written into every record. It also fixes the **split** (validation or test), τ, and the **cache
-capacity**, `round(0.25 × K)` of that split's file (156 or 163).
+capacity**, `round(0.25 × K)` of that split's file: 346 or 344 on `v2` (156 or 163 on `v1`).
 
 | Config | What is served | Arms |
 | :---: | :--- | :--- |
@@ -149,11 +149,13 @@ shows that a clean checkout plus the archive draws byte-identical figures. A fig
 | `raw/` log and answer store, write-once | ✅ built | — |
 | manifest and admissibility (rules 6, 10, 12, I9) | ✅ built (item 5.1) | — |
 | a script for the other invariants of §H | ⬜ defined, not scripted | — |
-| metric definitions (`metrics.md`, `counting-v1`) | ✅ built (item 5.1) | — |
+| metric definitions (`metrics.md`, `counting-v1`; a′ in `counting-v2`, M22 in `counting-v3`) | ✅ built (items 5.1, 6.1) | — |
 | judge, references, verdict key, layers | ✅ built (item 5.1, ADR-022, ADR-023) | — |
 | labelling ablation, noise floor, δ final | ✅ built (items 5.2, 5.3, ADR-026) | — |
 | raw archive and figure generators | ✅ built (item 5.4, ADR-027) | — |
-| the sweep's grid, objective and headline metric | ⬜ in design | item 6.1 |
+| the sweep's grid, objective and headline metric | ✅ pre-registered (item 6.1, ADR-032 to ADR-034, Entries 9–14; `point_metrics.py`, `select_point.py`) | — |
+| configuration paths (`CONFIG_ID` chooses the path) | ✅ built (item 6.0, ADR-036) | — |
+| the sweep driver, the green-pressure rule, the test-split reader | ⬜ planned | item 6.2 (current task) |
 | references for `mutation: on` (the staleness rate) | ⬜ | item 6.5 |
 
 ## 4. Which runs feed which result

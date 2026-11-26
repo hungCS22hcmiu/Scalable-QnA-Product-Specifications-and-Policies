@@ -19,6 +19,12 @@ how to empty the cache for a measured run (§11, run rule 11, ADR-010).*
 - *Tier-2 entries carry a `scope` field, and `docmeta:*` hashes exist for the scope arm, which is off (ADR-030,
   ADR-031; §1, §5.2).*
 - *An answer the model could not give (NO_ANSWER) is served and never written (ADR-029, §7).*
+*Updated 2026-11-21, against the code at `7c36acb` (`decisions.md` up to ADR-036):*
+- *Redis holds `v2`, the second frozen corpus (ADR-035): 997 chunks and 302 `docmeta:*` keys (§1).*
+- *Every Tier-2 record carries `product_id`, indexed as a TAG, for configuration 3′. The gateway stops at start
+  on an `idx:cache` made before this field (ADR-036, §5.2, §5.4).*
+- *The invalidation records are written in configuration 5 only (ADR-036, §8).*
+- *The capacity on `v2` is 346 (validation) and 344 (test) entries (§6, §10).*
 
 ---
 
@@ -67,9 +73,9 @@ NOT in Redis:  the source JSON files ......... data/dev-v0/*.json, data/v1/*.jso
                the evaluation log + answers .. experiments/results/{run_id}/raw/ (ADR-005)
 ```
 
-**What the live server holds (checked 2026-10-30):**
-- **539 keys, all `corpus::*`:** the `v1` corpus, 491 product chunks and 48 policy chunks. Since
-  13 Nov 2026 also **164 `docmeta:*` keys**, one per document (checked 14 Nov).
+**What the live server holds (checked 2026-11-21):**
+- **997 `corpus::*` keys:** the `v2` corpus, 897 product chunks and 100 policy chunks, and **302 `docmeta:*`
+  keys**, one per document. (On 2026-10-30 it held `v1`: 539 chunks, and from 13 Nov 164 `docmeta:*` keys.)
 - **Two indexes:** `idx:corpus`, and `idx:cache`. The gateway creates `idx:cache` when it starts
   (`EnsureCacheIndex`, `gateway/cmd/gateway/main.go`), and the index stays after the gateway stops.
 - **No cache keys** between runs.
@@ -78,6 +84,10 @@ NOT in Redis:  the source JSON files ......... data/dev-v0/*.json, data/v1/*.jso
 2026-10-29 the author retired `dev-v0`, so `make ingest` now loads `v1` by default, and
 `make corpus-index-check` checks that the index is the corpus on disk. `dev-v0` can still be loaded with
 `DATASET_VERSION=dev-v0 make ingest`, but no work uses it.
+
+**Since 2026-11-16, `v2` is the working corpus** (ADR-035, `Pipelines/Corpus.md` §5). It holds `v1` unchanged
+and adds products and policies. The Makefile's default is now `DATASET_VERSION ?= v2`, so `make ingest` loads
+`v2`; `DATASET_VERSION=v1 make ingest` loads `v1` again.
 
 **Redis never deletes a key by itself.** The server runs with `maxmemory 0` (no memory limit) and
 `maxmemory-policy noeviction`. `make redis-check` fails if either is different. When the cache must
@@ -364,6 +374,7 @@ purge find both tiers.
 | `source_overlap` | float | — | Written as `0` and never updated (see §9). The real overlap is a logged counterfactual, in the evaluation log (ADR-019). |
 | `hit_count` | integer | — | Starts at 0, +1 on every Tier-2 hit (`HINCRBY`). Feeds the demo's "generations avoided" counter. |
 | `scope` | `product` / `shared` | — (stored, not indexed) | Where the entry may be served (ADR-030). Always `product` while the scope arm is off; an entry without the field reads as `product`. |
+| `product_id` | string | TAG | The `product_id` of the request that caused the miss (ADR-036). Only configuration 3′ searches by it (§5.4). |
 | `created_at` | RFC 3339 | — | Write time, UTC. |
 
 **Why `t1_key` matters.** The Tier-1 key is a hash of the question, so it **cannot be computed** from an
@@ -414,9 +425,19 @@ INDEX  idx:cache   ON HASH   PREFIX "t2:"          (gateway/internal/cache/tier2
   dataset_epoch   NUMERIC
   namespace       TAG
   lane            TAG
+  product_id      TAG      (since item 6.0, ADR-036)
 ```
 
-Each Tier-2 lookup is **one** hybrid query, the nearest entry **inside the question's namespace**:
+**An old index stops the gateway.** `FT.CREATE` cannot add a field to an index that exists, and an index made
+before item 6.0 would answer every configuration-3′ search with nothing, and no error. So the gateway checks
+for `product_id` at start (`CheckCacheIndex`) and stops if it is missing. The fix is
+`redis-cli FT.DROPINDEX idx:cache` (without `DD`, so no entry is deleted), then a restart.
+
+**The search depends on the configuration** (ADR-036). Configurations 1 and 2 run no Tier-2 search.
+Configuration 3 searches the whole cache, with no filter. Configuration 3′ filters on `@product_id`. Configurations
+4 and 5 filter on the namespace, as below.
+
+In configurations 4 and 5, each Tier-2 lookup is **one** hybrid query, the nearest entry **inside the question's namespace**:
 
 ```
 FT.SEARCH idx:cache
@@ -519,10 +540,12 @@ keeps this limit, not Redis.
 - **When it exists:** **only if `CACHE_CAPACITY` is set above 0.** The default is `0`, which means
   "no limit". Then the gateway skips every `ZADD` and never trims, so you will **not see this key** in a
   normal `make dev` run.
-- **The frozen values (2026-10-23, `data-card.md` §7):** `K` is 622 for the validation file and 652
-  for the test file, so the capacity is **156** and **163** entries. The whole workload file (1,274)
-  is the corpus gate's input, not a run file. The code still defaults to `0`: making each run set
-  `CACHE_CAPACITY` from its run file's `K` is part of P1, which super-plan item 5.1 now owns.
+- **The frozen values on `v2`** (2026-11-16, ADR-035, `data/v2-freeze.json`): `K` is 1,385 for the validation
+  file and 1,374 for the test file, so the capacity is **346** and **344** entries. On `v1` (2026-10-23) they
+  were 622 and 652, so 156 and 163. The whole workload file is the corpus gate's input, not a run file.
+- **Who sets it.** The gateway still defaults to `0`, unbounded. A measured run must set `CACHE_CAPACITY` from
+  its run file, and the manifest records it. The 6.2 sweep driver (planned, not built on 21 Nov) reads it from
+  `data/v2-freeze.json`. An unbounded run is still admissible, but its hit rate is too high.
 - Its name has no `t1:`/`t2:` prefix on purpose: those prefixes are what the index and the purge scan.
 
 **`lru:t1keys:{entry_id}`** sits beside it in the same region (item 4.3). It is a SET of every Tier-1
@@ -608,10 +631,10 @@ POST /ask { question, product_id }
      SADD lru:t1keys:{entry_id} t1:{key}      (one MULTI with the HSET above)
      HSET t2:{entry_id}   embedding, query_text, answer, source_chunk_ids, t1_key,
                           dataset_epoch, source_overlap, hit_count, created_at,
-                          namespace, lane, scope
+                          namespace, lane, scope, product_id
      ZADD lru:entries     (if capacity set)
      trim                 ZCARD → ZRANGE → one Lua script per victim (§6)
-     register             dep:{chunk_id} and entry:{entry_id}, by the one writer (§8)
+     register             dep:{chunk_id} and entry:{entry_id}, by the one writer (§8; configuration 5 only)
   │
   ▼
 MISS: return the new answer
@@ -635,6 +658,12 @@ Some details that matter:
 `gateway/internal/deps/` is the only code that writes `dep:*` and `entry:*`. One writer goroutine does
 it, fed by one channel. What follows is what `interfaces.md` §E and ADR-008 require, as built. The epoch
 guard is built in item 4.2 (below).
+
+**These records exist in configuration 5 only** (ADR-036, 18 Nov 2026). In configurations 1 to 4, the gateway
+has no dependency map. A write-back registers nothing, so no `dep:*` or `entry:*` key is written. The hit path
+skips the tombstone check, and there is no epoch guard. `POST /invalidate` answers `503`. This is on purpose:
+`(3, on)` must keep its stale answers, as a cache without invalidation would, so that RQ3 can compare it with
+`(5, on)`.
 
 **`dep:{chunk_id}`** is a SET of every `entry_id` whose answer used that chunk — the
 `source_chunk_ids` field, turned around. It is the "reverse index" that lets a chunk edit find every
@@ -756,7 +785,7 @@ that lands between the write-back and the registration is caught too (item 4.2).
 | **`dataset_epoch`** | The corpus version an answer was made under. Used to reject stale write-backs. The epoch file's value (≥ 1) since item 4.2. |
 | **write-back** | Writing a new answer into both tiers after a miss. |
 | **promotion** | After a Tier-2 hit, also writing a Tier-1 record for the exact words of that question. |
-| **capacity, K** | Cache size = `round(0.25 × K)` entries; `K` = distinct questions in the run file: 622 (validation) or 652 (test), so 156 or 163 entries. |
+| **capacity, K** | Cache size = `round(0.25 × K)` entries; `K` = distinct questions in the run file. On `v2`: 1,385 (validation) or 1,374 (test), so 346 or 344 entries. On `v1`: 156 or 163. |
 | **τ (tau)** | The similarity threshold for Tier 2. Swept, never hand-set (demo default 0.85). |
 | **θ (theta)** | The source-overlap threshold. **Not served and not swept** (ADR-019): the overlap is logged as a counterfactual only. `REUSE_THETA` (default 0.60) sets the threshold of that logged verdict. |
 | **support gate** | The check that a cached answer is supported by the new question's retrieved text (`τ_s = 0.6`). |
@@ -777,7 +806,7 @@ redis-cli --scan --pattern 't1:*'                # Tier-1 keys
 redis-cli --scan --pattern 't2:*'                # Tier-2 keys
 redis-cli HMGET t2:<entry_id> query_text answer namespace lane t1_key hit_count
 redis-cli ZRANGE lru:entries 0 -1 WITHSCORES     # empty unless CACHE_CAPACITY > 0
-make corpus-index-check                          # is the index in Redis the v1 corpus on disk?
+make corpus-index-check                          # is the index in Redis the corpus on disk? (DATASET_VERSION, default v2)
 ```
 
 `HGETALL` on a `corpus::` or `t2:` key prints the vector as unreadable bytes. Use `HMGET` with field

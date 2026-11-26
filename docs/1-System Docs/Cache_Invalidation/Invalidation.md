@@ -1,9 +1,13 @@
 # Invalidation — how a source edit removes every answer built on it
 
-**For:** a reader who is new to this project · **Describes:** the code at commit `4c1affe` (14 Nov 2026). The
-dependency map and the purge have not changed since `68d732e` (item 4.4); around them, shutdown now waits for
-requests in flight (`29da622`), a fallback answer is never registered (ADR-029), and shared entries exist on the
-scope arm, which is off (ADR-030). The decision that shapes it most is ADR-008.
+**For:** a reader who is new to this project · **Describes:** the code at commit `7c36acb` (18 Nov 2026), checked
+21 Nov. The dependency map and the purge have not changed since `68d732e` (item 4.4). Around them:
+- shutdown now waits for requests in flight (`29da622`);
+- a fallback answer is never registered (ADR-029);
+- shared entries exist on the scope arm, which is off (ADR-030);
+- since item 6.0, invalidation runs in **configuration 5 only** (ADR-036, §3).
+
+The decision that shapes it most is ADR-008.
 **About the numbers:**
 - **The Phase 4 numbers (§11) come from functional runs on `v1`**, the frozen corpus, at memory pressure 1–2.
   They show that the mechanism works. They are **not citable**.
@@ -63,6 +67,16 @@ property of the purge **and** the write path together.
   counted.
 - **That only changed answers are removed.** That is the over-invalidation of §2, by design.
 
+**It runs in configuration 5 only** (ADR-036, 18 Nov 2026). `CONFIG_ID` chooses the served path (README §7), and
+only configuration 5 gets the dependency map, the epoch guard and `POST /invalidate`. In configurations 1 to 4:
+- a write-back registers nothing, so no `dep:*` or `entry:*` record is written;
+- the hit path skips the tombstone check, and there is no epoch guard;
+- `POST /invalidate` answers `503`.
+
+**Why.** RQ3 compares `(3, on)`, a cache with no invalidation, with `(5, on)`, the full system. If configuration 3
+purged too, the comparison would show nothing. At `mutation: off` no edit happens, so configurations 4 and 5
+serve the same path, and a test shows that they give equal records (`config45_test.go`).
+
 ---
 
 # Part 2 — The mechanism
@@ -101,7 +115,7 @@ Three parts work together:
 
 ## 5. Recording what each answer used
 
-After a miss writes its answer back to both tiers, the gateway calls `Register(entry_id, source_chunk_ids,
+After a miss writes its answer back to both tiers, the gateway (in configuration 5) calls `Register(entry_id, source_chunk_ids,
 t1_key, dataset_epoch)`. The writer then adds the `entry_id` to `dep:{chunk_id}` for each source chunk, and
 writes `entry:{entry_id}`, in one transaction. `Redis-Data Structure.md` §8 shows both records.
 
@@ -178,9 +192,10 @@ steps is fixed in one function, and a test pins it:
 - **Write the text but not the vector:** answers are built on the new text but found by the old meaning.
 
 **`POST /invalidate` accepts loopback callers only**, because an open purge endpoint is a way to empty the
-cache. It answers 200 when every dependent was purged, 500 when any failed, and 400, 403, 405 or 503 for a bad
-call (`interfaces.md` §E). A failed call makes `rag.edit` exit non-zero, and running the same edit again is
-safe. An edit changes Redis only: the files in `data/v1/` are never written, and `make ingest` puts the
+cache. It answers 200 when every dependent was purged, 500 when any failed, and 400, 403 or 405 for a bad call
+(`interfaces.md` §E). It answers **503** when the gateway has no dependency map: in configurations 1 to 4 (§3),
+or after shutdown has closed the map. A failed call makes `rag.edit` exit non-zero, and running the same edit
+again is safe. An edit changes Redis only: the files in `data/v1/` are never written, and `make ingest` puts the
 corpus back.
 
 ## 9. The epoch: catching the answer the purge cannot see
@@ -259,10 +274,25 @@ explains each number.
 
 ## 12. The RQ3 plan (item 6.5)
 
-RQ3 runs the Phase 6 harness at `mutation: on`, on the held-out split. It reports four things. **One part is not
-built yet:** the judge refuses a `mutation: on` run today (`judge.py`), because its references were written from the
-corpus before any edit. Staleness (a) needs references built from the edited corpus, which `metrics.md` M13 names and
-item 6.5 must build.
+RQ3 runs the Phase 6 harness at `mutation: on`, on the held-out split. It reports four things, listed after the
+open points.
+
+**Four things item 6.5 must still build or decide** (checked 21 Nov 2026):
+- **References for the edited corpus.** The judge refuses a `mutation: on` run today (`judge.py`), because its
+  references were written from the corpus before any edit. Staleness (a) needs references built from the edited
+  corpus, which `metrics.md` M13 names.
+- **How `(3, on)` receives its edits.** In configuration 3, `POST /invalidate` answers `503` (§3). `rag.edit` posts
+  there as its last step (§8), after it has already written the chunk and advanced the epoch. So the corpus does
+  change, but `rag.edit` exits non-zero, and a harness that stops on that error would stop the run. ADR-036 leaves
+  this to item 6.5's design.
+- **The TTL baseline (d).** The cache code has no TTL today. The TTL values are pinned in `decisions.md` before the
+  first `on` run.
+- **Whether the update set fits `v2`.** Its 20 edits are on `v1` chunks ([`Update set.md`](Update%20set.md) §2).
+  `v2` keeps those chunks unchanged, so every edit still applies, and the `v2` probe (16 Nov, ADR-035) shows each
+  is still reached by questions from at least 5 clusters. But only questions about `v1` products and policies can
+  depend on them.
+
+The four results:
 - **(a) Staleness:** how often a conventional cache serves a stale answer under source change, configuration
   `(3, on)`, against the full system, `(5, on)`.
 - **(b) Completeness and precision** on `(5, on)`, split into `substantive` and `cosmetic` edits. These replace
@@ -320,6 +350,9 @@ The `deps` tests run against a throwaway Redis on port 6390 (`make test-go`), ne
 
 Two live checks load the models and are not measurements: `make epoch-race-check` (the race of §9, with an
 epoch advance standing in for the edit) and `make update-set-check` ([`Update set.md`](Update%20set.md) §3).
+Both start their own gateway with a `RUN_ID`. From `7c36acb` until 21 Nov 2026 they set no `CONFIG_ID`, so the
+gateway refused to start. Since 21 Nov both set `CONFIG_ID=5`. Neither has been run since that fix, or on a `v2`
+Redis.
 
 ## 15. Code map and further reading
 

@@ -1,11 +1,17 @@
 # The workload pipeline — from real questions to a run's request stream
 
 **For:** the author, as a blueprint for the bottom half of D9 (Ch. 4), a strata figure, and the supervisor.
-**Describes:** the frozen `v1` workload (23 Oct 2026, ADR-013 and ADR-015), `replay.py` and `ask.js` at commit
-`4c1affe` (14 Nov 2026). The workload files have not changed since the freeze. **About
-the numbers:** all counts are facts about the frozen data (`docs/data-card.md` §3, §4, §7).
+**Describes:** the frozen `v1` workload (23 Oct 2026, ADR-013 and ADR-015), the frozen `v2` workload (16 Nov 2026,
+ADR-035), `replay.py` and `ask.js` at commit `7c36acb` (18 Nov 2026). **About the numbers:** all counts are facts
+about the frozen data (`docs/data-card.md` §3, §4, §7, §8).
 
-**The message, in one sentence:** *1,274 questions were written to rules fixed before the text, each tagged with the
+> **Which workload is used now.** Every run from 16 Nov 2026 on uses **`v2`**: 2,759 questions, validation 1,385
+> and test 1,374, capacity 346 and 344. `v2` holds `v1`'s 1,274 questions with their split and fields, and adds
+> 1,485, written in the same three rounds under the same rules plus four new ones. §1 to §7 tell how the workload is
+> built, with `v1`'s numbers; §8 lists what `v2` adds and changes. `make replay` sends `v2` by default
+> (`DATASET_VERSION=v2`).
+
+**The message, in one sentence:** *the questions were written to rules fixed before the text, each tagged with the
 one stratum it tests, and split so that no question and its paraphrase sit on both sides.*
 
 ---
@@ -146,7 +152,60 @@ report (`Tier 2.md` §12a, row 2).
 - **Name the writer honestly:** "Claude", with "blind relabel" on the check step.
 - **File:** `d09-corpus-build` (shared with `Corpus.md`).
 
-## 8. Sources
+## 8. `v2`: what the second workload adds (16 Nov 2026, ADR-035)
 
-`docs/data-card.md` §3, §4, §7; ADR-013, ADR-014, ADR-015; `experiments/scripts/build_workload.py`, `corpus_gate.py`;
-`experiments/k6/ask.js`; [`data-build.md`](../Codebase/experiments/data-build.md).
+**What stays.** Every `v1` question keeps its split, `product_id`, gold documents, cluster, stratum and pair. The
+build, the three rounds, the split by unit and the rule "rules before data" are as in §2.
+
+**What changes for every question.** In `v1`, 16 department-level laptops questions had no `product_id`, so a
+validation replay skipped them and sent 606. **R10 (v2)** gives each of them one laptops product, chosen by hash
+(the two sides of a pair share one). They are the only `v1` questions that change. So **every `v2` question has a
+`product_id`, and a validation replay sends all 1,385.**
+
+**Four new rules** (`rules-v2.md`: `v1`'s rules word for word, then R10 (v2) to R13; committed at `79fcfe4`, before
+the first sheet was read):
+- **R11:** a policy question is worded from a real PQA question when one fits; Claude writes one only when none does.
+- **R12:** a new department's name swap goes to the same-leaf product with the closest title whose record gives a
+  **different** answer.
+- **R13:** three far paraphrases per seed (`v1`: one), and two D questions per eligible new product.
+
+**The strata of `v2`:**
+
+| Stratum | Validation | Test | Floor |
+| :---: | ---: | ---: | ---: |
+| **A** | 828 | 831 | 400 |
+| **B-within** | 212 | 221 | 150 |
+| **C** | 166 | 151 | 100 |
+| **D** | 153 | 142 | 60 |
+| **B-cross** | 26 | 29 | 50, **missed** |
+| total | 1,385 | 1,374 | |
+
+**Key numbers of `v2`:**
+- `K` → capacity: 1,385 → **346** (validation), 1,374 → **344** (test).
+- Who wrote the wording: real PQA 586, PQA template 190, Claude 1,983.
+- Traps that can reach τ (cosine ≥ 0.85 with their partner): 124 of 232 in validation, 146 of 246 in test.
+- Not answerable from the product's record: 218 (validation 88, test 130).
+
+**Three floors were missed, and the author accepted them as measured, not tuned** (2026-11-16):
+- **B-cross:** 26 and 29 against 50. More name swaps gave the same answer than in `v1`, so fewer could be used, and
+  raising R12's constants after labels exist is barred by the rules.
+- **Reach:** only 1 B-cross probe per split is close enough (cosine ≥ 0.85) to its partner to meet the τ check. A
+  name swap moves a short question's vector a lot (median cosine 0.76 in validation).
+- **Real wording** of policy questions: 0.259 against `v1`'s 0.333. The intervals overlap; R11 allowed no more.
+
+**Two deviations from the written rules, recorded in ADR-035:**
+- **The unit merge.** R12's partners come from the whole leaf, so a new name swap's seed could sit in the other split.
+  For the new departments, the swap's unit and its seed's unit are joined **before** the split, so no pair crosses it.
+  `v1` units never merge.
+- **The read of 60.** A fresh Claude agent read 60 rows; 4 broke their rule. Three far paraphrases were **dropped**
+  after the split, not written again as the rules say, because the import never overwrites a row.
+
+**What it means for the results.** B-cross is thin, so its intervals will be wide, and the namespace's effect there
+rests on `product_id` anyway (ADR-024); 3′ shows that share. B-within, the stratum the claim rests on, grows from 124 to
+212 in validation. No `v2` number pools with a `v1` number.
+
+## 9. Sources
+
+`docs/data-card.md` §3, §4, §7, §8; ADR-013, ADR-014, ADR-015, ADR-025, ADR-035; `experiments/scripts/build_workload.py`,
+`corpus_gate.py`, `replay.py`; `experiments/k6/ask.js`; trail `docs/work/2026-11-15-corpus-v2/`;
+[`data-build.md`](../Codebase/experiments/data-build.md).

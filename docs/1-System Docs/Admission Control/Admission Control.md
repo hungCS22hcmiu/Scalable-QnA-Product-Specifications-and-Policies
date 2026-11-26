@@ -1,8 +1,11 @@
 # Admission control — what the gateway does when more questions arrive than the model can answer
 
-**For:** a reader who is new to this project · **Describes:** the code at commit `4c1affe` (14 Nov 2026). The
-pool and the coalescer have not changed since `ff1c6ff`; around them, F-L and F-F were closed and the request size
-was capped (§11, §14). The decision that shapes this mechanism is ADR-003.
+**For:** a reader who is new to this project · **Describes:** the code at commit `7c36acb` (18 Nov 2026), checked
+26 Nov. The pool and the coalescer have not changed since `ff1c6ff`. Around them:
+- F-L and F-F were closed, and the request size was capped (§11, §14);
+- since item 6.0, admission and coalescing run in **every** configuration, configuration 1 included (ADR-036, §4).
+
+The decision that shapes this mechanism is ADR-003.
 **About the numbers:**
 - **No admission number is citable yet.** Citable numbers come from item 7.5, in Phase 7.
 - μ_gen ≈ 0.19 req/s (the model's rate) and the Tier-2 μ_hit ≈ 61 req/s are **planning figures**
@@ -85,10 +88,10 @@ time), and the design must be framed around queueing and shedding instead. That 
 
 ```mermaid
 flowchart TD
-    M["Tier 1 missed, and Tier 2 missed or refused"] --> CO{"Same question, same product,<br/>already being generated?"}
+    M["A miss: no cache tier served it<br/>(in configuration 1, every request)"] --> CO{"Same question, same product,<br/>already being generated?"}
     CO -- yes --> SH["Follower: wait for that generation.<br/>No permit, no second generation"]
     CO -- no --> PM{"Permit free?"}
-    PM -- yes --> GEN["Generate, then write back to both tiers.<br/>Release the permit"]
+    PM -- yes --> GEN["Generate, then write back to both tiers<br/>(if this configuration writes).<br/>Release the permit"]
     PM -- no --> Q{"Room in the queue?<br/>(q = 2 by default)"}
     Q -- yes --> WAIT["Wait in the gateway queue"]
     WAIT --> PM2{"Permit freed before<br/>the client left?"}
@@ -113,6 +116,19 @@ flowchart TD
   Ollama's own (item 7.5).
 - **There is one call site**, in `Ask` (`gateway/internal/httpapi/handler.go`), inside the coalescing closure.
   The package comment requires that it stays the only place a permit is taken, and that no miss path skips it.
+
+**It runs in every configuration** (ADR-036, 18 Nov 2026). `CONFIG_ID` changes the cache in front of this point,
+never this point itself:
+- **Configuration 1 (no cache)** has no Tier 1 and no Tier 2, so **every** request comes here. It still retrieves,
+  and it still goes through coalescing and the permit.
+- **Configuration 2 (Tier 1 only)** comes here after a Tier-1 miss. It runs no Tier-2 search.
+- **Configurations 3 to 5** come here as the picture shows.
+
+**Why.** Answers then differ between configurations only by a cache decision. Without coalescing, configuration
+1's number of generations would depend on the load generator's concurrency (§6).
+
+**When nothing is written, the permit covers only the model call.** In configuration 1, and on the static arm
+(`CACHE_WRITES=off`), there is no write-back. The permit is then released right after `Answer`.
 
 ## 5. The pool, step by step
 
@@ -266,7 +282,7 @@ should keep growing.
   4 × 200 and 4 × 503. It was never citable, and it ran at a permit count that was never served.
   `experiments/scripts/verify_admission.sh` repeats this check by hand. With one permit and
   `GEN_QUEUE_BUDGET=0`, the script expects 1 × 200 and 7 × 503. Since 30 Oct 2026 it uses `v1` products, two
-  per department.
+  per department. `v2` keeps every `v1` product, so the script still works on today's Redis.
 - **The same check on `v1`, 30 Oct 2026**, functional, in **yellow** pressure, not citable. With one permit and
   `GEN_QUEUE_BUDGET=0`: 8 distinct questions gave **1 × 200 and 7 × 503**, and the gateway logged 7 `SHED`
   lines at `in_flight=1 queued=0`. 5 identical questions all came back `MISS` with the same answer hash and

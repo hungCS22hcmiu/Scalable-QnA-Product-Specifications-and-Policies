@@ -1,6 +1,6 @@
 # `gateway/internal/reuse/` — the reuse decision (C1)
 
-**Describes:** commit `4c1affe` (14 Nov 2026). **Files:** `lane.go` (466 lines), `rule.go` (115), `cause.go`
+**Describes:** commit `4c1affe` (14 Nov 2026); `lane.go` re-checked at `7c36acb` (18 Nov 2026) for item 6.0. **Files:** `lane.go` (466 lines), `rule.go` (115), `cause.go`
 (129), `gate.go` (50), `support.go` (184), `support_numeric.go` (492), `scope.go` (138), `doc.go`, and 11 test files
 (86 tests).
 **The ideas** (lanes, namespaces, the support gate, worked examples, every trap) are in
@@ -54,6 +54,12 @@ The namespace is the **document**, never the chunk, so re-chunking a document do
 
 **`DecideNamespace(similarity, lane, queryNS, entryNS)`**: `similarity ≥ τ` and namespace match. It has **no
 containment term** (ADR-019).
+
+**`DecideSimilarity(similarity)`** (item 6.0) is the rule of **configurations 3 and 3′**: reuse exactly when
+`similarity ≥ τ`, with `Rule` = `RuleSimilarity` (`"similarity"`, the record's `reuse_rule`). There is no lane and no
+namespace term, so `Match` is true (the term is absent, not failed), and `Judge` with the gate off can give only
+`NONE` or `SIMILARITY`. Written in the positive form, so a NaN similarity refuses. Which entries it sees (the whole
+cache, or one product) was fixed by the search, not here. Tests: `similarity_test.go` (five).
 
 **`DecideLane(in LaneInput)`** is what the cascade calls. It first picks the threshold: τ for a product candidate,
 τ_P for a shared one (`in.Shared`). **It fails closed:** a shared candidate on a lane other than POLICY, or with no

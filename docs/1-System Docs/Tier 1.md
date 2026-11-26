@@ -370,8 +370,9 @@ A Tier-1 hit writes one evaluation record (`interfaces.md` §H) with:
 | `scope_arm`, `no_answer` and the other scope fields | `scope_arm` names the arm (`off`); `no_answer` is `false`; the Tier-2 and scope fields are `null` ([`Codebase/gateway/telemetry.md`](Codebase/gateway/telemetry.md)) |
 
 **In the evaluation:**
-- **Configuration 2, "Tier 1 only"**, measures exact repeats within a product (ADR-018). **It cannot be
-  selected yet:** `CONFIG_ID` only labels the record until item 6.0 builds configuration selection.
+- **Configuration 2, "Tier 1 only"**, measures exact repeats within a product (ADR-018). Since item 6.0
+  (18 Nov 2026, ADR-036) it is selected with `CONFIG_ID=2`: an exact lookup, no embedding, no Tier-2 call, and a
+  miss writes Tier 1 and trims it to capacity like the other configurations.
 - **Item 7.1** runs the load sweep as a ladder: no cache, Tier 1 only, the full system.
 - **Item 7.2** measures μ_hit in both modes, as a lower bound, and per sweep point.
 - **Item 7.3** measures the promotion effect on the tier mix.
