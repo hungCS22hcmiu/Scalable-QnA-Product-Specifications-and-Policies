@@ -151,20 +151,22 @@ type Handler struct {
 
 	// Deps is the dependency map (C2). A nil Deps disables both the registration and the hit-path check,
 	// so a Handler built as a struct literal (every test that predates item 4.1) behaves as it did.
-	// cmd/gateway always sets it: a gateway without a map registers nothing, silently, and no purge can
+	// cmd/gateway sets it in configuration 5 only (ADR-036): configurations 1 to 4 register nothing and
+	// skip the tombstone check, on purpose, so (3, on) keeps its stale answers as a plain cache would.
+	// In configuration 5 a gateway without a map would register nothing, silently, and no purge could
 	// then reach its entries (done condition 12 reads main.go for it).
 	Deps dependencyMap
 
 	// Epoch is the dataset epoch the write-back guard reads (item 4.2, interfaces.md §E). Nil turns the
 	// guard off, so a Handler built as a struct literal (every test that predates item 4.2) writes back
-	// as before. cmd/gateway always sets it: a gateway without a source never discards, and
-	// writeback_discarded then stays false, which reads as "no race happened" (done condition 9 reads
-	// main.go for it).
+	// as before. cmd/gateway sets it in configuration 5 only (ADR-036). In configuration 5 a gateway
+	// without a source would never discard, and writeback_discarded would then stay false, which reads
+	// as "no race happened" (done condition 9 reads main.go for it).
 	Epoch epochSource
 
 	// Invalidator serves POST /invalidate (item 4.4, interfaces.md §E). It is a separate field from Deps
 	// so that dependencyMap stays as it is and every fake that predates item 4.4 still compiles. Nil
-	// makes the endpoint answer 503; cmd/gateway always sets it.
+	// makes the endpoint answer 503; cmd/gateway sets it in configuration 5 only (ADR-036).
 	Invalidator invalidator
 
 	// ScopeOn is the scope arm (item 6.0a, ADR-030): true runs the second, shared search for a POLICY

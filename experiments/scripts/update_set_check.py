@@ -240,6 +240,9 @@ class Services:
             **self.env,
             "HTTP_ADDR": GW_ADDR,
             "MUTATION": "on",
+            # Configuration 5 is the only one that registers and purges (ADR-036), and a gateway given
+            # RUN_ID without CONFIG_ID refuses to start. erc.SCRUBBED_ENV drops the caller's CONFIG_ID.
+            "CONFIG_ID": "5",
             "RUN_ID": self.run_id,
             "RESULTS_DIR": str(self.results_dir),
             "OLLAMA_NUM_PARALLEL": "1",

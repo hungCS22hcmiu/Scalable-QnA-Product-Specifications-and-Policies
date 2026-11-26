@@ -316,6 +316,9 @@ def main() -> int:
         **env,
         "HTTP_ADDR": GW_ADDR,
         "MUTATION": "on",
+        # Configuration 5 is the only one with the epoch guard (ADR-036), and a gateway given RUN_ID
+        # without CONFIG_ID refuses to start. CONFIG_ID is scrubbed above, then set here, on purpose.
+        "CONFIG_ID": "5",
         "RUN_ID": run_id,
         "RESULTS_DIR": str(results_dir),
         "OLLAMA_NUM_PARALLEL": "1",

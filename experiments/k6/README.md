@@ -104,7 +104,8 @@ a lower bound (ADR-001).
 
 1. `make measure` — gates the frozen envelope, the eviction state, and green memory pressure.
 2. `RUN_ID` set on the gateway, so `interfaces.md` §H's log is written. Without it four metrics in
-   §4 are not computable.
+   §4 are not computable. `CONFIG_ID` must be set with it (1, 2, 3, 3p, 4 or 5): since item 6.0 a gateway given a
+   `RUN_ID` without a `CONFIG_ID` refuses to start (ADR-036).
 3. `CACHE_CAPACITY` set to `round(0.25 × K)`, with the `K` of the run file. Unbounded is the default and every hit rate
    it produces is an upper bound no deployment reaches.
 4. `manifest.yaml` written next to the raw output. **A run is invalid without a complete manifest**
