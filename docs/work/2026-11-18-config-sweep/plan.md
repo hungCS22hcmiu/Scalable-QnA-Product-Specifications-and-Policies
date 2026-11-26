@@ -1,0 +1,279 @@
+# Plan — The configuration sweep
+
+Design: design.md (approved 2026-11-18)
+
+Who runs what. The `executor` runs Phases 1–3, then stops at 3.5. Phases 4, 5 and 7 are runs of many hours. The main
+session runs them in the background, or the author runs them from a terminal (U1: the editor and agents may need to be
+closed to stay green). The executor is continued for Phases 6, 8 and 9. Every `STOP` step waits for the author.
+
+Memory pressure: `make sweep` waits for level 1 before each cell and records it during the run. Before starting any
+`make sweep` that is not `DRY=1`, also read `sysctl kern.memorystatus_vm_pressure_level` by hand and write it in the
+step's Result.
+
+## Phase 1 — Implement
+
+- [ ] 1.1 The pressure record: `read_pressure`, `pressure_block` (with `covers_run`: first sample at or before the first
+  record's `ts`, last at or after the last record's, no gap over 60 s; `green`), `admissibility(records, log,
+  pressure=None)`, `build_manifest(..., pressure_path=None)` (version 2 with a `pressure` block before
+  `admissibility`, version 1 without), `REQUIRED_V2` in `manifest_problems`, `pressure_refusal`, and `write --pressure`.
+  Compare times as parsed UTC times (`ts` is RFC 3339 with nanoseconds, §3 U3).
+  - Files: `experiments/scripts/run_manifest.py`
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_run_manifest.py experiments/tests/test_run_manifest_config.py experiments/tests/test_run_manifest_end.py experiments/tests/test_run_manifest_scope.py -q`
+  - Pass: every existing test passes, unedited
+  - Result:
+- [ ] 1.2 `run-manifest` takes `PRESSURE=` and passes `--pressure` when it is set; `select-point` passes
+  `--workload $(or $(WORKLOAD),data/workload-$(DATASET_VERSION)-validation.json)`.
+  - Files: `Makefile`
+  - Run: `make -n run-manifest RUN_ID=x GATEWAY_LOG=y SPLIT=validation PRESSURE=z` and `make -n select-point RUNS=a`
+  - Pass: the first prints `--pressure "z"`; the second prints `--workload data/workload-v2-validation.json`
+  - Result:
+- [ ] 1.3 `sweep.py`, the cells: `load_cells`, `write_cells(out)` (refuses an existing file), `capacity_for(split)` from
+  `data/v2-freeze.json`, `env_for(cell, split, run_id, capacity, base_env)` (removes the 15 gateway variables of §3,
+  sets the table's), `run_id_for(cell, split, now)`.
+  - Files: `experiments/scripts/sweep.py`
+  - Run: `python3 -c "import sys; sys.path.insert(0, 'experiments/scripts'); import sweep"`
+  - Pass: imports with no error
+  - Result:
+- [ ] 1.4 `sweep.py`, the state: `runs_of(cell, split, results_dir)` (match by manifest values, §3 "The state of a
+  cell"; a folder with no manifest by its `RUN_ID`), `state_of(run_dir)` (the seven states of the table),
+  `status(cells, split, results_dir, git)` (the table, exactly one done run per cell, `dirty` false, the
+  `git diff --quiet` tree check), `done_ids`.
+  - Files: `experiments/scripts/sweep.py`
+  - Run: same import as 1.3
+  - Pass: imports with no error
+  - Result:
+- [ ] 1.5 `sweep.py`, one cell: the `Deps` it is given (run a make target, start the gateway in its own process group,
+  read pressure, poll `/stats`, check a port, clock, sleep, git), `wait_green` (at most 30 min), the `Sampler` thread
+  (one `{"t", "level"}` line every 15 s), and `run_cell` in the order of §3's diagram: one SIGINT, then wait at most
+  120 s; `ollama stop` with the manifest's `generator.model`; `point-metrics` output to `<SWEEP_EVIDENCE>/points/`.
+  - Files: `experiments/scripts/sweep.py`
+  - Run: same import as 1.3
+  - Pass: imports with no error
+  - Result:
+- [ ] 1.6 `sweep.py`, the command: `run` (`--split --cells --dry --limit --evidence`; skip done cells, judge "to
+  judge" runs, start the rest; repeat not green once in a row within this call, stop on every other state, exit 3 when
+  pressure is not 1 within 30 min; on SIGINT/SIGTERM stop the gateway with one SIGINT and exit), the test-split guard
+  (the cell file tracked and unchanged from `HEAD`, its sha256 in `docs/preregistration.md`), `status` (`--ids`) and
+  `write-cells`. It never removes, renames or rewrites anything under `experiments/results/`.
+  - Files: `experiments/scripts/sweep.py`
+  - Run: `python3 experiments/scripts/sweep.py --help`
+  - Pass: lists `run`, `status`, `write-cells`
+  - Result:
+- [ ] 1.7 Write the cell file.
+  - Files: `experiments/sweep/cells-v2-validation.json`
+  - Run: `python3 experiments/scripts/sweep.py write-cells --out experiments/sweep/cells-v2-validation.json`
+  - Pass: 52 objects; a second run of the same command refuses because the file exists
+  - Result:
+- [ ] 1.8 `headline_b.py`: `plan`, `check_test_run`, `read_b` (the six rows of §3), `read_partition`
+  (`select_point.vs_3prime` on gold POLICY), `main` with `plan` (writes, refuses an existing file) and `read`
+  (recomputes `plan`, refuses a difference, prints §3's list). It imports `select_point` and `point_metrics`; it copies
+  no rule from them.
+  - Files: `experiments/scripts/headline_b.py`
+  - Run: `python3 experiments/scripts/headline_b.py --help`
+  - Pass: lists `plan` and `read`
+  - Result:
+- [ ] 1.9 The Makefile targets of §3 "Commands": `sweep`, `sweep-status`, `test-plan`, `headline-b`, with
+  `SWEEP_EVIDENCE ?= docs/work/2026-11-18-config-sweep/evidence`.
+  - Files: `Makefile`
+  - Run: `make help | grep -E 'sweep|test-plan|headline-b'`
+  - Pass: four lines, each with a `##` description
+  - Result:
+- [ ] 1.10 The dry run.
+  - Run: `make sweep DRY=1`
+  - Pass: prints 52 cells with their environments (`CACHE_CAPACITY=346` on each), starts nothing, exits 0
+  - Result:
+
+## Phase 2 — Unit tests
+
+- [ ] 2.1 `test_run_manifest_pressure.py`: a full green block; one sample of 2; one of 4; an unread level; a gap over
+  60 s; first sample after the first record; last sample before the last record; admissible needs green; version 1
+  unchanged without a path; version 2 requires the four fields; `pressure_refusal` refuses a plain `RUN_ID` and allows
+  one ending in `-explore`.
+  - Files: `experiments/tests/test_run_manifest_pressure.py`
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_run_manifest_pressure.py -q`
+  - Pass: all pass
+  - Result:
+- [ ] 2.2 `test_sweep_cells.py`: Entry 10 spelled out in the test (the ten τ values, 1 and 2 once, 3, 3p and 4's three
+  arms ten times each); the file has exactly these 52 cells, no other, no repeat; `capacity_for("validation")` is 346 and
+  `capacity_for("test")` 344; `env_for` gives `MUTATION=off` and `SCOPE_ARM=off` on every cell.
+  - Files: `experiments/tests/test_sweep_cells.py`
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_sweep_cells.py -q`
+  - Pass: all pass
+  - Result:
+- [ ] 2.3 `test_sweep.py`, with fakes for make, the gateway, pressure, ports, clock and git, on a fake results tree:
+  the steps in order; waits while pressure is 2, then runs; exit 3 after 30 min of 2; refuses while :8080 or :50051 is
+  in use; a not-green run is repeated once under a new `RUN_ID`, and a second stops the sweep; a not-admissible run, a
+  `judge.partial/`, and a run with `UNPARSED` each stop it; resume skips a done cell and judges a "to judge" run without a
+  new replay; two done runs for one cell stop it and fail `status`; `env_for` removes each of the 15 variables when set
+  in the base environment; the results tree hashes the same before and after, except the new runs' own files; one
+  SIGINT on stop; the test-split guard refuses an uncommitted file and a sha256 absent from `preregistration.md`;
+  `status` exits 0 only when every condition-5 rule holds, and fails on capacity 0, a τ that is not the cell's, `dirty`
+  true, and a changed `gateway/` between two shas.
+  - Files: `experiments/tests/test_sweep.py`
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_sweep.py -q`
+  - Pass: all pass
+  - Result:
+- [ ] 2.4 `test_headline_b.py`, on hand-made `point_metrics`-shaped dicts: one case per row of §3's `read_b` table;
+  `read_partition` beats, holds where 3′ cannot, null; `plan` joins a point chosen by both rows into one cell and adds 1
+  and 2; `read` refuses a test file with one τ changed; `check_test_run` refuses split validation, capacity 346, an arm
+  that differs, not green, and a first record before the entry.
+  - Files: `experiments/tests/test_headline_b.py`
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_headline_b.py -q`
+  - Pass: all pass
+  - Result:
+- [ ] 2.5 Everything together.
+  - Run: `make lint && make test`
+  - Pass: no FAIL; SKIPPED targets named
+  - Result:
+
+## Phase 3 — Records
+
+- [ ] 3.1 `interfaces.md` §I to v0.40: manifest version 2, the `pressure` block and its keys, `covers_run` and `green`,
+  `admissibility.green`, the refusal without samples, and that the judge's readings stay in `judge/summary.json`
+  (D1). Bump "Current version".
+  - Files: `docs/contracts/interfaces.md`
+  - Run: `grep -n 'v0.40' docs/contracts/interfaces.md`
+  - Pass: the version line and the §I text
+  - Result:
+- [ ] 3.2 The pinned files still match their pins.
+  - Run: `shasum -a 256` over every file Entry 20 lists, and `experiments/scripts/point_metrics.py`
+  - Pass: each equals the pin in Entry 20 (`select_point.py` `9d0b6dcd…`, `point_metrics.py` `dc63268f…`, and the rest)
+  - Result:
+- [ ] 3.3 Entry 21 in `docs/preregistration.md`, dated, before any cell: the green rule (the gateway's run must be
+  green and covered; the judge's readings recorded, stop at 4, D1, with its reason in counts); the sha256 of
+  `cells-v2-validation.json`, `sweep.py` and `run_manifest.py`; the cost estimate of §2 (not frozen); the `select-point`
+  workload fix; that a run enters the selection or Headline B only through `make sweep-status`. It cites Entries 10, 11
+  and 20 and edits none. Counts and hashes only.
+  - Files: `docs/preregistration.md`
+  - Run: `shasum -a 256 experiments/sweep/cells-v2-validation.json experiments/scripts/sweep.py experiments/scripts/run_manifest.py`
+  - Pass: the three hashes appear in Entry 21 exactly
+  - Result:
+- [ ] 3.4 `make verify`.
+  - Run: `make verify`
+  - Pass: no FAIL; SKIPPED targets named
+  - Result:
+- [ ] 3.5 **STOP.** The executor reports. The author commits Phases 1–3, so Entry 21 has a commit time before the
+  first cell.
+  - Pass: `git log -1 --format=%cI -S <cell file sha256> -- docs/preregistration.md` prints a time
+  - Result:
+
+## Phase 4 — The pilot (main session or author)
+
+- [ ] 4.1 Before the first cell: `make redis-check`, `make corpus-index-check`, `make env-check` (loads both models,
+  pressure first).
+  - Run: those three, in order
+  - Pass: each exits 0; pressure level written here
+  - citable: no
+  - Result:
+- [ ] 4.2 The first cell, alone.
+  - Run: `make sweep LIMIT=1`
+  - Pass: exits 0; `make sweep-status` shows the first cell done and green
+  - citable: yes
+  - Result:
+- [ ] 4.3 If 4.2 stopped on "not green" twice: **STOP** for the author (U1). Otherwise tick with "green at first try"
+  or "green at second".
+  - Result:
+
+## Phase 5 — The validation sweep (main session or author)
+
+- [ ] 5.1 The other 51 cells. Resume with the same command after any stop that the §3 table allows to resume.
+  - Run: `make sweep`
+  - Pass: exits 0 with no cell left
+  - citable: yes
+  - Result:
+- [ ] 5.2 The status.
+  - Run: `make sweep-status > docs/work/2026-11-18-config-sweep/evidence/sweep-status.txt`
+  - Pass: exits 0; 52 done rows
+  - Result:
+
+## Phase 6 — The choice, fixed before test
+
+- [ ] 6.1 The selection.
+  - Run: `make select-point RUNS="$(make -s sweep-status IDS=1)" > docs/work/2026-11-18-config-sweep/evidence/select-point.txt`
+  - Pass: exits 0; the file has the H1 verdict, both rows, and no `refused:` line
+  - citable: no (validation)
+  - Result:
+- [ ] 6.2 The test plan.
+  - Run: `make test-plan`
+  - Pass: `experiments/sweep/cells-v2-test.json` exists; its cells are the `test point`s of 6.1's file plus 1 and 2
+  - Result:
+- [ ] 6.3 Entry 22 in `docs/preregistration.md`, dated: the H1 verdict, the test cells (configuration, arm, τ,
+  `validation_run_id`, roles), the names `3 above 4` and `3 holds δ where 4 cannot` read as nulls, and the sha256 of
+  `cells-v2-test.json` and `headline_b.py`. Counts and hashes only.
+  - Files: `docs/preregistration.md`
+  - Run: `shasum -a 256 experiments/sweep/cells-v2-test.json experiments/scripts/headline_b.py`
+  - Pass: both hashes appear in Entry 22 exactly
+  - Result:
+- [ ] 6.4 **STOP.** The author commits Entry 22 and `cells-v2-test.json`.
+  - Result:
+- [ ] 6.5 The guard now lets test through.
+  - Run: `make sweep SPLIT=test DRY=1`
+  - Pass: prints the test cells with `CACHE_CAPACITY=344`; exits 0
+  - Result:
+
+## Phase 7 — The test runs (main session or author)
+
+- [ ] 7.1 Each test cell, once.
+  - Run: `make sweep SPLIT=test`
+  - Pass: exits 0 with no cell left
+  - citable: yes
+  - Result:
+- [ ] 7.2 The status.
+  - Run: `make sweep-status SPLIT=test > docs/work/2026-11-18-config-sweep/evidence/sweep-status-test.txt`
+  - Pass: exits 0
+  - Result:
+
+## Phase 8 — Headline B
+
+- [ ] 8.1 The reading.
+  - Run: `make headline-b > docs/work/2026-11-18-config-sweep/evidence/headline-b.txt`
+  - Pass: exits 0; the file has every configuration, both readings at δ 0.05 and at 0.035, and the slices
+  - citable: yes (test)
+  - Result:
+
+## Phase 9 — Done conditions
+
+- [ ] 9.1 Condition 1.
+  - Run: `make verify`
+  - Pass: no FAIL; SKIPPED targets named; `git diff --stat` shows no edit to a test that existed before the task
+  - Result:
+- [ ] 9.2 Condition 2.
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_sweep.py -v` and `make sweep DRY=1`
+  - Pass: all pass; 52 cells printed
+  - Result:
+- [ ] 9.3 Condition 3.
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_sweep_cells.py -v`
+  - Pass: all pass
+  - Result:
+- [ ] 9.4 Condition 4.
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_run_manifest_pressure.py -v`; each done run has
+    `pressure.jsonl` and a version-2 manifest with `pressure.green: true`; Entry 21's commit time against the first
+    cell's first `ts`
+  - Pass: all pass; every run; the commit is earlier
+  - Result:
+- [ ] 9.5 Condition 5.
+  - Run: `make sweep-status`
+  - Pass: exits 0
+  - Result:
+- [ ] 9.6 Condition 6.
+  - Run: `grep -c . docs/work/2026-11-18-config-sweep/evidence/select-point.txt` and read its head
+  - Pass: the file exists, with the H1 verdict and the two rows
+  - Result:
+- [ ] 9.7 Condition 7.
+  - Run: `git log -1 --format=%cI -S <cells-v2-test.json sha256> -- docs/preregistration.md`; the first `ts` of every
+    test run; `DATASET_VERSION=v1 pytest experiments/tests/test_sweep.py -k guard -v`
+  - Pass: every test run starts after the commit; the guard tests pass
+  - Result:
+- [ ] 9.8 Condition 8.
+  - Run: `make sweep-status SPLIT=test`
+  - Pass: exits 0
+  - Result:
+- [ ] 9.9 Condition 9.
+  - Run: `grep -c '^refused:' docs/work/2026-11-18-config-sweep/evidence/select-point.txt`;
+    `DATASET_VERSION=v1 pytest experiments/tests/test_headline_b.py -k refuse -v`
+  - Pass: `0`; the tests pass; 8.1 ran without a refusal
+  - Result:
+- [ ] 9.10 Condition 10.
+  - Run: `make headline-b` and `DATASET_VERSION=v1 pytest experiments/tests/test_headline_b.py -v`
+  - Pass: exits 0 and equals `evidence/headline-b.txt`; all pass
+  - Result:
