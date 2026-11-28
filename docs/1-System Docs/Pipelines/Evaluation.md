@@ -138,12 +138,12 @@ from the run's **tracked** files only. Today two figures exist: F10 (judge agree
 `ablation/scores.json`) and F16 (the noise-floor correction, from `ablation/floor.json`). `make figures-clean-check`
 shows that a clean checkout plus the archive draws byte-identical figures. A figure is never drawn by hand.
 
-## 3. What exists today (14 Nov 2026)
+## 3. What exists today (checked 26 Nov 2026)
 
 | Step | State | Owner |
 | :--- | :--- | :--- |
 | run labels in every record (`config_id`, `mutation`, the three arms) | ✅ built | — |
-| configuration selection (`CONFIG_ID` changes the path) and the static-cache arm | ⬜ labels only | items 6.0, 6.3 |
+| the static-cache arm (`CACHE_WRITES=off`) | ✅ switch built (item 6.0); its runs ⬜ | item 6.3 |
 | preflight targets, `make replay`, the clean end line | ✅ built | — |
 | k6 scenario and μ_hit probe | ✅ built, not yet run for a result | items 7.1, 7.2 |
 | `raw/` log and answer store, write-once | ✅ built | — |

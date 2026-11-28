@@ -89,6 +89,14 @@ fails.
   gateway and `rag.server`). Both refuse a relative path, and both print the path and value at start: compare them.
 - **A global epoch:** under `mutation: on`, every edit discards every write-back in flight, not only those over the
   edited chunk. Expected and counted.
+- **A gateway that is not configuration 5** (added 26 Nov 2026, ADR-036). In configurations 1 to 4, `POST /invalidate`
+  answers `503`, so `apply` raises `EditError` and the tool exits non-zero **after** it has already written the chunk
+  and advanced the epoch. Nothing rolls back: the corpus has changed and only the purge is missing. How `(3, on)`
+  receives its edits is item 6.5's design (`Invalidation.md` §12).
+- **The `dataset_version` in the event is a label only** (added 26 Nov 2026). `_event` takes it from
+  `config.DATASET_VERSION`, whose default in `rag/src/rag/config.py` is still `v1`. Run by hand without
+  `DATASET_VERSION`, the tool says `v1` even when Redis holds `v2`. The gateway records it and purges by `chunk_id`
+  alone, so it changes nothing, but do not read the corpus version from it.
 
 ## 8. Commit
 

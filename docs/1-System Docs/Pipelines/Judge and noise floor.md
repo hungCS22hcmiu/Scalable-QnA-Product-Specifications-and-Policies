@@ -9,7 +9,7 @@
 
 **For:** anyone who must explain how a false-hit rate is produced and why it can be believed. **Describes:** the
 judge harness and the noise floor as built in Phase 5 (closed 2026-11-12), at commit `4c1affe`, `decisions.md` up to
-ADR-031, `metrics.md` `counting-v1`. **About the numbers:** every number here is from the validation split and is
+ADR-031, `metrics.md` `counting-v1`; the headline-metric paragraph of §4 was brought up to ADR-032 on 26 Nov 2026. **About the numbers:** every number here is from the validation split and is
 `citable: no`.
 
 **Read first:** [`Evaluation.md`](Evaluation.md) for where the judge sits in a run's path. This file is the inside of
@@ -101,9 +101,9 @@ decided.
 
 **Why this matters for the claim.** In the cost run (`2026-11-01T21-17-56_cfg4_judgecost`, configuration 4, gate on,
 τ 0.85), 31 of 94 hits were judged wrong, but 132 of 528 misses were wrong too (M20 ≈ 25 %). Much of the absolute
-false-hit rate is the generator's error, which the cache only repeats. The headline metric therefore prints M20 and
-the layers beside it, and item 6.1 proposes a headline that counts only the error the cache adds (a′: a hit judged
-wrong whose entry was judged right; [`Tier 2 history.md`](../Tier%202%20history.md) §4). Not decided yet.
+false-hit rate is the generator's error, which the cache only repeats. So the headline counts only the error the cache
+adds (a′: a hit judged wrong whose entry was judged right; decided 15 Nov 2026, ADR-032, `metrics.md` `counting-v2`),
+with absolute M08, M20 and the layers printed beside it ([`Tier 2 history.md`](../Tier%202%20history.md) §4).
 
 ## 5. Measuring the judge: the labelling ablation (item 5.2)
 

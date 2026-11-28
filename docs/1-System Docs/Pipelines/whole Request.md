@@ -8,6 +8,15 @@ functional runs. **None is citable**; Phase 7 measures them.
 **The message of the figure, in one sentence:** *a request stops at the cheapest tier that can answer it
 safely; only a miss reaches the model, and only through the permit.*
 
+**Which configuration this path is** (checked against `be8efbe`, 26 Nov 2026). The path below is configuration 5,
+the full system. Since item 6.0, `CONFIG_ID` chooses the path (ADR-036):
+- configuration 1 skips both tiers, so every request goes to coalescing and the permit;
+- configuration 2 skips Tier 2;
+- configurations 3 and 3′ replace the reuse rule with similarity alone;
+- only configuration 5 registers dependencies and runs the epoch guard.
+
+Retrieval, coalescing and admission run in every configuration ([`README.md`](../README.md) §7).
+
 ---
 
 ## 1. The pipeline, as a flowchart (the blueprint for D2)

@@ -166,7 +166,9 @@ refused candidate, so a refusal still logs its similarity.
 Covered in [`Invalidation.md`](../../Cache_Invalidation/Invalidation.md) §8. In short: method `POST` only (405),
 loopback callers only (403), a body of at most 1 MB that is exactly the §E event with no unknown fields and a
 `change_type` of `substantive` or `cosmetic` (400), then `InvalidateWait`. It answers 503 with no map or a closed
-map, 500 if any entry failed, else 200 with `purged`, `failed` and `errors` (never null). It never refuses under
+map, 500 if any entry failed, else 200 with `purged`, `failed` and `errors` (never null). **Only `chunk_id` decides
+what is purged:** `change_type` is checked and logged, and `doc_id`, `new_text`, `dataset_version` and `ts` are
+accepted and passed on in the event, but nothing reads them to choose an entry. It never refuses under
 `MUTATION=off`: refusing a purge would leave stale entries. **Since item 6.0 it answers 503 in configurations 1 to
 4**, which have no invalidator: only configuration 5 purges.
 

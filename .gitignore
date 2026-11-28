@@ -103,3 +103,5 @@ experiments/results/*/judge.partial/
 # source, so shipping it would be a second copy of the same thing that can drift.
 ui/node_modules/
 ui/dist/
+
+docs/2-progress check

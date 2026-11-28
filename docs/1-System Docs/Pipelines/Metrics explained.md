@@ -1,6 +1,6 @@
 # Metrics explained — what each number measures, why it exists, and how capacity is measured
 
-> **Tóm tắt (VN).** `docs/contracts/metrics.md` định nghĩa 21 metric (M01–M21) như một hợp đồng: công thức, bộ
+> **Tóm tắt (VN).** `docs/contracts/metrics.md` định nghĩa 22 metric (M01–M22) như một hợp đồng: công thức, bộ
 > lọc, mẫu số. File này giải thích chúng bằng lời thường: **mỗi metric đo gì, vì sao cần, đọc nó thế nào, và bẫy
 > nào cần tránh**. Nhóm theo câu hỏi nghiên cứu: Headline A (capacity, RQ1), Headline B (an toàn khi tái sử dụng,
 > RQ2/RQ2a), RQ3 (invalidation), và các metric đo chính công cụ đo (judge). Phần cuối (§5) gom lại **cách đo
@@ -8,7 +8,7 @@
 > máy vẫn cho cận dưới hợp lệ. Định nghĩa chính xác luôn là `metrics.md`; file này không thay thế nó.
 
 **For:** anyone who must explain what a number in Chapter 6 means. **Describes:** `docs/contracts/metrics.md`
-(`counting-v1`, 2026-11-01) and `docs/super-plan.md` Phases 6–7, checked at `4c1affe` (14 Nov 2026). **The contract
+(`counting-v3`; a′ since `counting-v2`) and `docs/super-plan.md` Phases 6–7, checked at `be8efbe` (26 Nov 2026). **The contract
 wins:** if this file and `metrics.md` disagree, `metrics.md` is right and this file is out of date. **About the
 numbers:** the few numbers here are from the validation split and are `citable: no`.
 
@@ -45,7 +45,7 @@ Every metric in `metrics.md` has the same six parts. Read them in this order:
 8. **Intervals.** A rate gets a Wilson interval. A non-rate (goodput, a latency, a service rate) gets none: every
    repetition is shown, with its minimum and maximum. Percentiles are nearest-rank.
 
-## 1. The map: 21 metrics on one page
+## 1. The map: 22 metrics on one page
 
 | # | Metric | In one line | Serves | Data from |
 | :---: | :--- | :--- | :--- | :--- |
@@ -70,6 +70,7 @@ Every metric in `metrics.md` has the same six parts. Read them in this order:
 | M19 | μ_hit | the hit path's service rate, Tier 1 and Tier 2 apart | RQ1, S1 | 7.2 |
 | M20 | Miss-path error rate | how often the system is wrong when it generates | RQ2 (baseline) | now |
 | M21 | Judge agreement | how far the judge can be trusted | method | 5.2, done |
+| M22 | Reuse against the label oracle | each hit checked against the workload's labels (same product, same cluster), with no judge | RQ2 | 6.1; 6.2 |
 
 ## 2. Headline A — capacity and stability (RQ1)
 
@@ -126,8 +127,8 @@ shares. *It means nothing alone:* a cache that serves everything has a hit ratio
 
 A point **holds δ** when the corrected rate is ≤ 5 %; it is never "certified" with this judge. Printed beside it,
 always: the count in each error layer, the `UNPARSED` count, and M20. *Why the layers matter:* absolute M08 counts the
-generator's own errors that the cache only repeats. Item 6.1 proposes a headline that counts only the error the cache
-adds (a′: a hit judged wrong whose entry was judged right), with absolute M08 kept beside it. Not decided yet.
+generator's own errors that the cache only repeats. So since 15 Nov 2026 (ADR-032, `counting-v2`) the headline counts
+only the error the cache adds (a′: a hit judged wrong whose entry was judged right), with absolute M08 kept beside it.
 → [Judge and noise floor.md](Judge%20and%20noise%20floor.md) §6
 
 **M09, hit-path p95.** The cost side of the rule: configuration 4 retrieves and checks before it serves, so its hits are
@@ -231,20 +232,21 @@ system under test.
 
 **The validity gate over all of it:** M03. A run that leaves green pressure is discarded and repeated.
 
-## 6. Not decided yet (item 6.1)
+## 6. Decided before the sweep (item 6.1, 15 Nov 2026)
 
-Three things that shape how Headline B is read wait for item 6.1's approval:
-- **The headline metric:** absolute M08 today; a′ (the error the cache adds) proposed, with M08 kept beside it.
-- **The selection objective:** which τ and which arm are "the operating point" and "the best fixed threshold", the τ
-  grid, and what the headline says if no point holds δ.
-- **The gate as an arm (H1)** and the second baseline 3′.
+Three things that shape how Headline B is read were fixed in writing before any sweep run:
+- **The headline metric** is a′, the error the cache adds, with absolute M08 printed beside it (ADR-032).
+- **The selection objective:** on validation, for each configuration and arm, the τ with the most hits that still holds
+  δ, over the grid 0.80 to 0.98 in steps of 0.02. The chosen point then runs once on test (Entries 10 and 11).
+- **The gate is an arm** that validation keeps or drops by the H1 rule (ADR-033), and **3′** (similarity within the
+  product) is a second baseline beside configuration 3 (ADR-034).
 
-They are explained, as proposals, in [`Tier 2 history.md`](../Tier%202%20history.md) §4. This file will gain a section on
-the frontier once they are decided.
+The exact rules are in `docs/preregistration.md` Entries 9–14 and 18; the story is in
+[`Tier 2 history.md`](../Tier%202%20history.md) §4.
 
 ## 7. Sources
 
-`docs/contracts/metrics.md` (M01–M21, R1–R8); `docs/super-plan.md` Phases 6–7 (items 6.0–6.5, 7.0–7.5) and "Measuring
+`docs/contracts/metrics.md` (M01–M22, R1–R8); `docs/super-plan.md` Phases 6–7 (items 6.0–6.5, 7.0–7.5) and "Measuring
 without a second machine"; ADR-001, ADR-003, ADR-026; [`Evaluation.md`](Evaluation.md),
 [`Judge and noise floor.md`](Judge%20and%20noise%20floor.md),
 [`Admission Control.md`](../Admission%20Control/Admission%20Control.md),
