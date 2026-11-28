@@ -1,9 +1,13 @@
 # The configuration sweep
 
-Status: opened 2026-11-18 · spec approved 2026-11-18 · design approved 2026-11-18
+Status: opened 2026-11-18 · spec approved 2026-11-18 · design approved 2026-11-18 · plan approved 2026-11-29
 Changed at design (2026-11-18): §3 D1 limits the green rule to the gateway's run (conditions 2 and 4); conditions 5, 7, 9
 and 10 are sharper; §2 gains the Makefile, contract and entry lines and a wider cost range. At approval: condition 2
 gains the port check (failure mode 11), and U3 is settled.
+Changed at build (2026-11-29, found by the executor; no done condition changes): the refusal without samples sits behind
+`write --require-pressure`, which `make run-manifest` always passes; configuration 1 matches its cell with `cache_writes`
+off; `check_test_run` dates a test run from `pressure.first_at`; cell ids are `<config>-<gate>-<mixed>-<τ>`, and `1`, `2`.
+At the author's request (2026-11-29): §3 D2, a descriptive reading of MIXED that decides nothing; condition 10 gains it.
 Super-plan item: 6.2 — Five configurations at `mutation: off`, configuration 4 as three arms
 
 ## 1. Spec
@@ -57,7 +61,8 @@ Three pieces of code are needed first, because 52 runs of about 70 minutes each 
 10. **Headline B on test.** `make headline-b` prints, for each configuration, the hit rate and a′ with Wilson intervals,
     and the readings of Entry 11: 4 against 3, and 4 against 3′ on the gold POLICY slice, with the B-within policy slice
     and the 3.5 % row beside. `headline_b.py` has a pytest for each reading (beats, coincident, holds where the other
-    cannot, null, and the two cases Entry 11 does not name, §3), and its output is saved in `evidence/`.
+    cannot, null, and the two cases Entry 11 does not name, §3), and its output is saved in `evidence/`. The output
+    ends with the MIXED description (§3 D2), and a pytest shows the arms paired by τ.
 
 **Out of scope.**
 
@@ -186,7 +191,8 @@ exists. The test of condition 3 does not call that function: it spells Entry 10 
 ### The state of a cell
 
 A run belongs to a cell when its manifest has the split's workload file; `point_metrics.config_label(arms)` equal to the
-cell's `config`; the cell's `support_gate` and `mixed_lane`; `scope_arm`, `mutation` off; `cache_writes` on; and
+cell's `config`; the cell's `support_gate` and `mixed_lane`; `scope_arm`, `mutation` off; `cache_writes` on (off for
+configuration 1, which never writes); and
 `cache.tau_run` equal to the cell's τ (any τ for 1 and 2). A run folder with no manifest belongs to the cell its
 `RUN_ID` names, only so that the status can list it.
 
@@ -221,8 +227,10 @@ during a sweep of several days, and that changes no code the runs used.
   `admissible` needs it too.
 - `build_manifest(..., pressure_path=None)`: with a path, `manifest_version: 2` and a `pressure` block just before
   `admissibility`. Without one, version 1, exactly as today, so the existing tests stay unedited.
-- `pressure_refusal(run_id, pressure_path) -> str | None`: `write` refuses a `RUN_ID` that does not end in `-explore` and
-  has no `--pressure`. A citable run must carry its samples.
+- `pressure_refusal(run_id, pressure_path) -> str | None`: `write --require-pressure` refuses a `RUN_ID` that does not
+  end in `-explore` and has no `--pressure`. A citable run must carry its samples. `make run-manifest` always passes the
+  flag; a direct `write` without it keeps today's behaviour, so the existing tests run unedited. Such a manifest is
+  version 1, has no `admissibility.green`, and the driver reads it as not admissible, so it never becomes a done cell.
 - `manifest_problems`: for version 2, `pressure.samples`, `pressure.covers_run`, `pressure.green` and
   `admissibility.green` are required too (a second tuple, `REQUIRED_V2`; `REQUIRED` is unchanged).
 
@@ -235,7 +243,8 @@ It imports `select_point` and `point_metrics` and copies no rule, so the reading
   choose into one cell with two `roles`. Each cell carries its `validation_run_id`. `make test-plan` writes it to
   `cells-v2-test.json` and refuses when the file exists. No one types a τ by hand.
 - `check_test_run(point, manifest, cell, entry_time) -> list[str]`: split test, capacity 344, τ and arms equal to the
-  cell's, admissible, green, `rates_reportable`, 0 `UNPARSED`, first record later than `entry_time`.
+  cell's, admissible, green, `rates_reportable`, 0 `UNPARSED`, first record later than `entry_time`. With no records at
+  hand it reads the start as `pressure.first_at`, which comes before the first record, so the check is conservative.
 - `read_b(p4, p3, delta) -> str`, on the hit-rate Wilson interval and `select_point.holds`:
 
 | Both hold δ? | Hit-rate intervals | Reading |
@@ -256,6 +265,27 @@ It imports `select_point` and `point_metrics` and copies no rule, so the reading
 
 `make sweep SPLIT=test` refuses unless `cells-v2-test.json` is tracked and unchanged from `HEAD`, and its sha256 is in
 `preregistration.md`. The entry's time is the commit that added that sha (`git log -S`).
+
+### D2. The MIXED description (added 2026-11-29, the author)
+
+ADR-016 runs MIXED as an arm, and Entry 11 chooses between arms, but no rule says how MIXED's effect is read. A rule
+written after the numbers could choose its own way to show them. So a descriptive reading goes into the green-rule
+entry, before any cell. **It decides nothing:** H1, the objective and the reading of Headline B are unchanged.
+
+- **Data:** the validation runs of (4, gate on, MIXED off) and (4, gate on, MIXED on) at each of the ten τ. All 20 run
+  whatever H1 later says.
+- **Printed at each τ, the two arms side by side:**
+  - the run: hits, hit rate with its Wilson interval, corrected a′ with its interval;
+  - the gold MIXED slice: requests, hit rate with its interval, a′ (read as Entry 11 reads a slice);
+  - the requests whose `query_lane` is MIXED, counted by gold slice (SPEC, POLICY, MIXED).
+- **On minus off**, in points, for the hit rate and a′ of the run and of the slice. No interval of its own, no verdict.
+- **Validation only.** On test only the chosen arm of 4 runs, so MIXED's effect is not measured there, and the
+  description says so in its heading.
+- **Code.** `headline_b.describe_mixed(points, raws, workload) -> list[str]`, printed by `read` after the readings, under
+  "MIXED, described (validation, decides nothing)". Slices come from `point_metrics` and lanes from `raw/requests.jsonl`
+  through `point_metrics.slice_members`; it copies no rule.
+- **Its silent failure:** an arm at one τ paired with the other arm at another τ, which gives a plausible difference.
+  The arms are paired by `cache.tau_run`; a τ with one arm missing prints "missing" and is not paired.
 
 ### Commands
 
@@ -328,4 +358,4 @@ Loud ones: the gateway does not answer in 180 s; `replay` exits non-zero; the ju
 | 7 | the entry and its commit; `test_sweep.py`: test cells refused while the file is uncommitted or its sha is absent |
 | 8 | `make sweep-status SPLIT=test CELLS=experiments/sweep/cells-v2-test.json` exits 0 |
 | 9 | no `refused:` line in `evidence/select-point.txt`; `test_headline_b.py`: a plan with one τ changed is refused |
-| 10 | `make headline-b` → `evidence/headline-b.txt`; `test_headline_b.py`: one case per row of the reading table, and the slice reading |
+| 10 | `make headline-b` → `evidence/headline-b.txt`; `test_headline_b.py`: one case per row of the reading table, and the slice reading; `test_headline_b_mixed.py`: the D2 description, paired by τ |

@@ -59,7 +59,7 @@ DATASET_VERSION ?= v2
 export DATASET_VERSION
 
 .DEFAULT_GOAL := help
-.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
+.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
 
 help: ## Show targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -622,7 +622,7 @@ point-metrics: ## Item 6.1: a', absolute M08, M20, layers and (WORKLOAD=<file>) 
 
 select-point: ## Item 6.1: the H1 verdict and Entry 11's objective over judged runs; read-only, no model (RUNS="<id> <id> ...")
 	@test -n "$(RUNS)" || { echo 'usage: make select-point RUNS="<run_id> <run_id> ..."'; exit 2; }
-	@$(PY) experiments/scripts/select_point.py $(RUNS)
+	@$(PY) experiments/scripts/select_point.py $(RUNS) --workload "$(if $(filter command line,$(origin WORKLOAD)),$(WORKLOAD),data/workload-$(DATASET_VERSION)-validation.json)"
 
 # Item 6.1, review change 1: M22, the reuse oracle of one run (docs/contracts/metrics.md). A judge-free reading of
 # every hit-or-miss decision against the workload's labels: rho, recall, precision, the false misses by cause. It reads
@@ -646,13 +646,14 @@ replay: ## Item 5.1: send every query of a split once to the gateway on :8080, s
 	@test -n "$(SPLIT)" || { echo "usage: make replay SPLIT=validation"; exit 2; }
 	$(PY) experiments/scripts/replay.py --dataset $(DATASET_VERSION) --split "$(SPLIT)"
 
-run-manifest: ## Item 5.1: write results/RUN_ID/manifest.yaml from raw/ and the gateway log; stop the gateway first (loads both models)
+run-manifest: ## Item 5.1: write results/RUN_ID/manifest.yaml from raw/ and the gateway log; stop the gateway first (loads both models; PRESSURE=<pressure.jsonl>, required unless RUN_ID ends in -explore)
 	@test -n "$(RUN_ID)" -a -n "$(GATEWAY_LOG)" -a -n "$(SPLIT)" || { \
 	   echo "usage: make run-manifest RUN_ID=<id> GATEWAY_LOG=<file> SPLIT=validation"; exit 2; }
 	@echo "  memory pressure level: $$(sysctl -n kern.memorystatus_vm_pressure_level) (1 = normal/green, 2 = warn, 4 = critical; recorded, not gated)"
 	$(PY) experiments/scripts/run_manifest.py write --dataset $(DATASET_VERSION) --run-id "$(RUN_ID)" --gateway-log "$(GATEWAY_LOG)" \
 	  --split "$(SPLIT)" --frozen-np $(OLLAMA_NUM_PARALLEL) --ollama-version $(OLLAMA_VERSION) \
-	  --llm-blob $(LLM_BLOB) --cache-ram $(RUNNER_CACHE_RAM) --ctx-checkpoints $(RUNNER_CTX_CHECKPOINTS)
+	  --llm-blob $(LLM_BLOB) --cache-ram $(RUNNER_CACHE_RAM) --ctx-checkpoints $(RUNNER_CTX_CHECKPOINTS) \
+	  --require-pressure $(if $(PRESSURE),--pressure "$(PRESSURE)",)
 
 run-manifest-check: ## Item 5.1: check results/RUN_ID/manifest.yaml: fields, arms against the records (GATEWAY_LOG= also checks the log)
 	@test -n "$(RUN_ID)" || { echo "usage: make run-manifest-check RUN_ID=<id> [GATEWAY_LOG=<file>]"; exit 2; }
@@ -667,6 +668,27 @@ judge-sanity: ## Item 5.1: judge hand-made pairs; any wrong verdict exits 1 (loa
 	@test -n "$(FILE)" || { echo "usage: make judge-sanity FILE=<sanity.jsonl>"; exit 2; }
 	@echo "  memory pressure level: $$(sysctl -n kern.memorystatus_vm_pressure_level) (1 = normal/green, 2 = warn, 4 = critical; the script stops at 4)"
 	$(PY) experiments/scripts/judge.py sanity --file "$(FILE)"
+
+# Item 6.2: the configuration sweep (docs/work/2026-11-18-config-sweep/design.md). `sweep` runs each cell of the cell file as a
+# chain of the targets above (cache-reset, the gateway, replay, run-manifest with the run's pressure samples, judge,
+# point-metrics) and resumes from what experiments/results/ holds; it never removes or edits a run. It waits for pressure 1
+# before each cell and records it during the run (citable: yes, valid only in green). LIMIT=1 is the pilot. DRY=1 prints the
+# cells and their environments and starts nothing. SPLIT=test is refused until cells-v2-test.json is committed and its sha256
+# is in docs/preregistration.md.
+SWEEP_EVIDENCE ?= docs/work/2026-11-18-config-sweep/evidence
+
+sweep: ## Item 6.2: run the cells of a cell file, resumable; waits for green pressure (SPLIT=validation|test CELLS=<file> DRY=1 LIMIT=n)
+	$(if $(DRY),,caffeinate -i )$(PY) experiments/scripts/sweep.py run --split "$(or $(SPLIT),validation)" \
+	  $(if $(CELLS),--cells "$(CELLS)",) $(if $(DRY),--dry,) $(if $(LIMIT),--limit $(LIMIT),) --evidence "$(SWEEP_EVIDENCE)"
+
+sweep-status: ## Item 6.2: one row per cell; exit 0 only when every cell has exactly one done run (SPLIT= CELLS= IDS=1 prints the done RUN_IDs)
+	@$(PY) experiments/scripts/sweep.py status --split "$(or $(SPLIT),validation)" $(if $(CELLS),--cells "$(CELLS)",) $(if $(IDS),--ids,)
+
+test-plan: ## Item 6.2: write experiments/sweep/cells-v2-test.json from the 52 validation runs; refuses an existing file; read-only, no model
+	@$(PY) experiments/scripts/headline_b.py plan
+
+headline-b: ## Item 6.2: Entry 11's reading of Headline B on the test runs, with Wilson intervals; read-only, no model
+	@$(PY) experiments/scripts/headline_b.py read
 
 # Item 5.2: the labelling ablation (docs/work/2026-11-11-labelling-ablation/design.md). Five steps, in this
 # order; each writer refuses when its output exists. Only ablation-rf-sanity (citable: no) loads the judge, and
