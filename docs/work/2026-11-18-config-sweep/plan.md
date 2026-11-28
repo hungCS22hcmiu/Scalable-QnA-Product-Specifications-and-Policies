@@ -146,12 +146,12 @@ step's Result.
   - Run: `make verify`
   - Pass: no FAIL; SKIPPED targets named
   - Result: make verify exits 0: ruff clean, Go build and tests ok, rag 109 passed, experiments 1894 passed; no FAIL, nothing SKIPPED (ruff found via ~/Library/Python/3.13/bin).
-- [ ] 3.3 **STOP.** The executor reports. The author commits Phases 1–3. The task then pauses: item 7.0 runs before
+- [x] 3.3 **STOP.** The executor reports. The author commits Phases 1–3. The task then pauses: item 7.0 runs before
   any cell, so every run of Phases 6 and 7 uses one gateway and one RAG service, and the supervisor's answer on the
   dataset and the metrics is awaited. `STAGE` stays `build`. `.claude/state/active-task` is emptied so 7.0 can open,
   and set back to this task after 7.0's `/done`.
   - Pass: `git status --short experiments/ Makefile docs/contracts/` prints nothing
-  - Result:
+  - Result: 2026-11-29, committed by Claude at the author's request as `c233751` (with Phase 10); the status prints nothing; `active-task` emptied, 6.2 paused.
 
 ## Phase 3b — Before the first cell (the executor, continued)
 
