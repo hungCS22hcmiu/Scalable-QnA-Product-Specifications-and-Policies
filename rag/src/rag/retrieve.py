@@ -5,6 +5,7 @@ W6's gRPC Retrieve handler (interfaces.md §B) imports this unchanged.
 from dataclasses import dataclass
 
 from llama_index.core import VectorStoreIndex
+from llama_index.core.schema import QueryBundle
 from llama_index.core.vector_stores.types import MetadataFilter, MetadataFilters
 
 from rag import config, epoch, store
@@ -23,9 +24,9 @@ class RetrievedChunk:
 def fetch_by_ids(chunk_ids: list[str]) -> tuple[list[RetrievedChunk], int]:
     """Load chunks the CALLER already retrieved, preserving its rank order.
 
-    This is the second half of single-retrieval: the gateway retrieves once, concurrently with its
-    embedding, and hands the ids here so Answer does not retrieve again. The saving is not the
-    vector search — it is the query EMBEDDING that a second retrieval would redo.
+    This is the second half of single-retrieval: the gateway retrieves once and hands the ids here
+    so Answer does not retrieve again. The saving is not the vector search — it is the query
+    EMBEDDING that a second retrieval would redo.
 
     Reads the `text` field declared in store.build_schema(), not any LlamaIndex-internal field,
     so this does not couple generation to the library's storage layout.
@@ -158,7 +159,9 @@ def _refill_own(natural: list, product_id: str, candidates: list, policy_free_on
     return out
 
 
-def _ensure_own_chunks(index, natural: list, query: str, product_id: str, top_k: int) -> list:
+def _ensure_own_chunks(
+    index, natural: list, query: str | QueryBundle, product_id: str, top_k: int
+) -> list:
     """Drop other products' chunks and refill their slots with this product's (ADR-021).
 
     Issues one more search, filtered on this product's doc_id, only when a slot needs refilling.
@@ -175,7 +178,9 @@ def _ensure_own_chunks(index, natural: list, query: str, product_id: str, top_k:
     return _refill_own(natural, product_id, candidates, _REFILL_POLICY_FREE_ONLY)
 
 
-def _ensure_own_chunk(index, nodes: list, query: str, product_id: str, top_k: int) -> list:
+def _ensure_own_chunk(
+    index, nodes: list, query: str | QueryBundle, product_id: str, top_k: int
+) -> list:
     """If product_id's own chunk did not naturally rank -- the generic-phrasing
     failure product scoping exists to close -- fetch it with one small,
     product-scoped search and splice it in, dropping
@@ -256,7 +261,9 @@ def _swap_foreign_policies(nodes: list, category: str, candidates: list) -> list
     return out
 
 
-def _ensure_category_policies(index, nodes: list, query: str, product_id: str, top_k: int) -> list:
+def _ensure_category_policies(
+    index, nodes: list, query: str | QueryBundle, product_id: str, top_k: int
+) -> list:
     """Product-scoped retrieval keeps only policy chunks of the asked product's category (ADR-020).
 
     The policy corpus is per category, and the windows differ (laptops new 30 days, phones 14,
@@ -286,19 +293,40 @@ def _ensure_category_policies(index, nodes: list, query: str, product_id: str, t
 
 
 def retrieve(
-    query: str, top_k: int = config.TOP_K, product_id: str | None = None
+    query: str,
+    top_k: int = config.TOP_K,
+    product_id: str | None = None,
+    query_embedding: list[float] | None = None,
 ) -> tuple[list[RetrievedChunk], int]:
     """Returns (ranked chunks, dataset_epoch). The epoch is read first, before any chunk text
-    (interfaces.md E order rule); 0 means the epoch file could not be read (rag/epoch.py)."""
+    (interfaces.md E order rule); 0 means the epoch file could not be read (rag/epoch.py).
+
+    `query_embedding` is the gateway's vector for this query (interfaces.md §B v0.41, ADR-037).
+    Given, no search embeds anything; absent, the query is embedded once. Either way every search
+    below shares ONE QueryBundle: a search handed the bare string would embed it again."""
     ep = epoch.read()
     vector_store = store.get_vector_store(overwrite=False)
-    index = VectorStoreIndex.from_vector_store(vector_store, embed_model=OllamaEmbedding())
-    nodes = index.as_retriever(similarity_top_k=top_k).retrieve(query)
+    embed_model = OllamaEmbedding()
+    index = VectorStoreIndex.from_vector_store(vector_store, embed_model=embed_model)
+    return _to_chunks(_search(index, embed_model, query, top_k, product_id, query_embedding)), ep
+
+
+def _search(
+    index,
+    embed_model,
+    query: str,
+    top_k: int,
+    product_id: str | None,
+    query_embedding: list[float] | None,
+) -> list:
+    vec = list(query_embedding) if query_embedding else embed_model.get_query_embedding(query)
+    bundle = QueryBundle(query_str=query, embedding=vec)
+    nodes = index.as_retriever(similarity_top_k=top_k).retrieve(bundle)
     if product_id:
-        nodes = _ensure_own_chunks(index, nodes, query, product_id, top_k)
-        nodes = _ensure_own_chunk(index, nodes, query, product_id, top_k)
-        nodes = _ensure_category_policies(index, nodes, query, product_id, top_k)
-    return _to_chunks(nodes), ep
+        nodes = _ensure_own_chunks(index, nodes, bundle, product_id, top_k)
+        nodes = _ensure_own_chunk(index, nodes, bundle, product_id, top_k)
+        nodes = _ensure_category_policies(index, nodes, bundle, product_id, top_k)
+    return nodes
 
 
 def make_retriever(top_k: int = config.TOP_K):

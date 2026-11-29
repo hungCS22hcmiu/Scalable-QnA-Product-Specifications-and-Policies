@@ -76,6 +76,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-034 | Configuration 3 gets a second arm, 3′ | decided (the author, by approving the design of the trail `docs/work/2026-11-14-sweep-preregistration/`, 2026-11-14; item 6.0 builds the 3′ path and its label) | none — no run |
 | ADR-035 | `v2` is the study corpus: nine departments, 25 policy documents, 2,759 queries, frozen with three floors missed and accepted | decided (the author, by approving the design of the trail `docs/work/2026-11-15-corpus-v2/`, 2026-11-15, and at two points in the build, 2026-11-15 and 2026-11-16; written for the author's review; `interfaces.md` v0.38) | no run becomes wrong; no `v2` result may pool with or reuse a `v1` run; the six `v1` runs stay valid as `v1` evidence, all `citable: no` |
 | ADR-036 | `CONFIG_ID` chooses the served path: six values, the arms of 1 to 3, invalidation in 5 only, two record keys, one write switch | decided (the author, by approving the design of the trail `docs/work/2026-11-17-config-selection/`, 2026-11-18; built in the same trail, `interfaces.md` v0.39) | none — no run selected a path; the seven runs labelled 4 read as `search_scope: namespace`, `cache_writes: on` |
+| ADR-037 | The gateway embeds each question once and passes the vector to retrieval | decided (the author, by approving the design of the trail `docs/work/2026-11-29-embed-once/`, 2026-11-29; built in the same trail, `interfaces.md` v0.41) | none — no run_id; hits, misses, causes and false hits of the seven runs stand; their `t_embed_ms`, `t_overlap_ms` and `t_total_ms` do not pool with any later run |
 
 ---
 
@@ -2905,3 +2906,25 @@ the path, and the choices below are fixed. They build ADR-019, ADR-033 and ADR-0
 - **Invalidates:** none — no run selected a path. The seven runs in `experiments/results/` are labelled 4 and served
   configuration 4's path; they read as `search_scope: namespace` and `cache_writes: on`. Each also registered
   dependencies, which change nothing served at `mutation: off`.
+
+### ADR-037 — The gateway embeds each question once and passes the vector to retrieval
+**Decided (method)** · 2026-11-29 · the author, by approving the design of the trail docs/work/2026-11-29-embed-once/ · *super-plan.md item 7.0; ADR-003, ADR-025, ADR-036; `contracts/interfaces.md` §B, §H (v0.41)*
+
+- **The embedding runner serves one slot** (measured 2026-10-31), as the generation runner does (ADR-003). Two embedding calls
+  in parallel only wait behind each other inside Ollama, so the gateway sends less work instead of more in parallel.
+- **Today a miss embeds 2 to 4 times.** Each search the RAG service runs builds a new query with no embedding, so each one embeds
+  the question again. The baseline in `evidence/baseline-make-test.txt` shows 2 calls (natural search plus refill) and 3 calls
+  (natural, splice and swap) in the service alone, before the gateway's own call.
+- **In configurations 3, 3′, 4 and 5 the gateway embeds once**, then sends the vector to `Retrieve` and to `Answer`
+  (`query_embedding`, `RetrieveRequest` field 4, `AnswerRequest` field 6). The two steps are now serial.
+- **The service builds one `QueryBundle` per RPC.** It uses the vector it is given, and embeds at most once when it is given
+  none. `Answer` uses the vector only for its fallback retrieval.
+- **Configurations 1 and 2 keep the text path** (I16: `search_scope: none` means every `t_embed_ms` is null). Their one
+  embedding is the service's.
+- **A failed embedding retrieves by text.** The request is still a `MISS`, `Retrieve` carries no vector, and the record keeps
+  `retrieved_chunk_ids` and `dataset_epoch_at_retrieval`.
+- **A vector that is not 768 long is refused** by the service with `INVALID_ARGUMENT`; it is never searched.
+- **Measured by the trail's live check** (`make seam-vector-check`): for four cases the vector path returns the same `chunk_ids`,
+  `texts` and scores as the text path (largest score difference 0), and a crossed case follows the vector.
+- **Invalidates:** none — no run_id. The hits, misses, causes and false hits of the seven runs in experiments/results/ stand
+  (done conditions 3 and 4); their t_embed_ms, t_overlap_ms and t_total_ms do not pool with any run after this change.

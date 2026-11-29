@@ -1,0 +1,19 @@
+=== RUN   TestSeamVector
+=== RUN   TestSeamVector/power
+    seam_vector_live_test.go:148: power: 5 chunks [product-laptops-b07l5mpbs7#chunk-3 product-electronics-b00g3kytjo#chunk-6 product-monitors-b0744gdv6n#chunk-3 product-phones-b07s471fs4#chunk-3 product-electronics-b01c9cyh1e#chunk-1], largest score difference 0
+=== RUN   TestSeamVector/power-scoped
+    seam_vector_live_test.go:148: power-scoped: 1 chunks [product-laptops-b07k238ls2#chunk-0], largest score difference 0
+=== RUN   TestSeamVector/policy
+    seam_vector_live_test.go:148: policy: 5 chunks [policy-return-furniture-opened#chunk-0 policy-return-furniture-opened#chunk-1 policy-return-furniture-unopened#chunk-1 policy-return-phones-opened#chunk-0 policy-return-furniture-unopened#chunk-0], largest score difference 0
+=== RUN   TestSeamVector/policy-scoped
+    seam_vector_live_test.go:148: policy-scoped: 5 chunks [product-laptops-b07k238ls2#chunk-0 policy-return-laptops-new#chunk-1 policy-return-laptops-renewed#chunk-1 policy-return-laptops-new#chunk-0 policy-return-laptops-renewed#chunk-0], largest score difference 0
+=== RUN   TestSeamVector/crossed
+    seam_vector_live_test.go:166: crossed: the policy vector decided the result [policy-return-furniture-opened#chunk-0 policy-return-furniture-opened#chunk-1 policy-return-furniture-unopened#chunk-1 policy-return-phones-opened#chunk-0 policy-return-furniture-unopened#chunk-0]
+--- PASS: TestSeamVector (0.39s)
+    --- PASS: TestSeamVector/power (0.16s)
+    --- PASS: TestSeamVector/power-scoped (0.05s)
+    --- PASS: TestSeamVector/policy (0.05s)
+    --- PASS: TestSeamVector/policy-scoped (0.05s)
+    --- PASS: TestSeamVector/crossed (0.08s)
+PASS
+ok  	github.com/hung/thesis/gateway/internal/ragclient	0.746s

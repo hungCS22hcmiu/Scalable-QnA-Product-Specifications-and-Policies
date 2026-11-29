@@ -31,6 +31,11 @@ message RetrieveRequest {
   // pre-filter, which regressed by starving PolicyFraction of real signal. Empty preserves
   // today's unscoped search exactly.
   string product_id = 3;
+
+  // Optional: the query's `search_query: ` embedding from the frozen model, 768 values
+  // (interfaces.md §B v0.41, ADR-037). Empty means the service embeds the query itself, exactly
+  // as before. Every search of this RPC uses it, so a request embeds at most once.
+  repeated float query_embedding = 4;
 }
 
 message RetrieveResponse {
@@ -71,6 +76,11 @@ message AnswerRequest {
   // Optional; scopes Answer's OWN fallback retrieval (used when retrieved_chunk_ids is empty)
   // the same way RetrieveRequest.product_id does (interfaces.md §B v0.8).
   string product_id = 5;
+
+  // Optional: the query's `search_query: ` embedding from the frozen model, 768 values
+  // (interfaces.md §B v0.41, ADR-037). Empty means the service embeds the query itself. Used only
+  // by the fallback retrieval above; ignored when retrieved_chunk_ids is non-empty.
+  repeated float query_embedding = 6;
 }
 
 message AnswerChunk {

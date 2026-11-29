@@ -178,7 +178,7 @@ is down the system is down, because the corpus index lives there too.
 
 ```
 Tier-1   httpapi → cache.tier1
-Tier-2   httpapi → embed ∥ ragclient.Retrieve → reuse (lane) → cache.tier2 (scoped kNN) → reuse (decide)
+Tier-2   httpapi → embed → ragclient.Retrieve(vec) → reuse (lane) → cache.tier2 (scoped kNN) → reuse (decide)
 Miss     httpapi → coalesce → admission → ragclient.Answer → ⟦gRPC seam⟧ → rag/ → Ollama
 ```
 
@@ -225,7 +225,7 @@ edge should be checked against it.
 | Path | Flow | Cost |
 | :--- | :--- | :--- |
 | **Tier-1 hit** | `httpapi → cache.tier1` (hash lookup) | ~ms, no embedding, no search |
-| **Tier-2 hit** | `→ embed ∥ ragclient.Retrieve` (concurrent) `→ reuse` lane + namespace `→ cache.tier2` kNN **scoped to that namespace** (one search) `→ reuse.DecideLane → reuse.Thresholds.Judge`. On a serve, the hit-count bump and a Tier-1 promotion run in the background, off the hit path | ~tens of ms: the slower of embed and retrieve, plus one search. The unfiltered short-circuit phase is retired (ADR-004) |
+| **Tier-2 hit** | `→ embed → ragclient.Retrieve(vec)` (serial, ADR-037) `→ reuse` lane + namespace `→ cache.tier2` kNN **scoped to that namespace** (one search) `→ reuse.DecideLane → reuse.Thresholds.Judge`. On a serve, the hit-count bump and a Tier-1 promotion run in the background, off the hit path | ~tens of ms: embed plus retrieve (serial since ADR-037; the retrieve no longer embeds), plus one search. The unfiltered short-circuit phase is retired (ADR-004) |
 | **Miss** | `→ coalesce` (one leader per Tier-1 key) `→ admission.Acquire → ragclient.Answer` (it sends the chunk IDs already retrieved, so Python grounds on them and does not retrieve again) `→ LLM →` write back **both** tiers + `t1_key` + epoch `→ cache.TrimToCapacity` (deletes both tiers of each victim) | seconds |
 | **Shed** | permit unavailable inside budget → `503 busy, retry` | counted as graceful degradation, never as served load |
 | **Invalidation** | `rag.edit` (embed, write text + vector, advance the epoch) → `POST /invalidate` (loopback only) → `deps.InvalidateWait(event)` → channel → single writer → `SMEMBERS dep:{chunk}` → COW swap of the tombstones → `Purger.PurgeEntry` per entry (both tiers) → `DEL entry:E` → `SREM dep:{chunk}` of the purged entries only (a failed one stays findable). The reply comes after the purge (items 4.1, 4.4). A hit checks the snapshot after it reads Redis | — |

@@ -42,8 +42,20 @@ type RetrieveResult struct {
 // its search to that product's own chunk plus the policy chunks of that product's category
 // (ADR-020, v0.26), instead of searching the whole corpus unscoped. This never changes the reuse decision -- reuse/lane.go and reuse/rule.go still
 // decide purely from the chunks that come back, exactly as before.
+//
+// Retrieve sends no vector, so the service embeds the query itself (the text path, exactly as
+// before v0.41). The gateway's own request path uses RetrieveWithVector.
 func (c *Client) Retrieve(ctx context.Context, query string, topK uint32, productID string) (*RetrieveResult, error) {
-	resp, err := c.rpc.Retrieve(ctx, &ragpb.RetrieveRequest{Query: query, TopK: topK, ProductId: productID})
+	return c.RetrieveWithVector(ctx, query, nil, topK, productID)
+}
+
+// RetrieveWithVector is Retrieve with the query's embedding attached (interfaces.md B v0.41,
+// ADR-037): vec is the gateway's own embed.Client vector, 768 values from the frozen model. The
+// service then runs every search of the RPC from it and embeds nothing. A nil or empty vec is the
+// text path: the service embeds the query once itself. A vector that is not 768 long is refused
+// by the service with INVALID_ARGUMENT.
+func (c *Client) RetrieveWithVector(ctx context.Context, query string, vec []float32, topK uint32, productID string) (*RetrieveResult, error) {
+	resp, err := c.rpc.Retrieve(ctx, &ragpb.RetrieveRequest{Query: query, TopK: topK, ProductId: productID, QueryEmbedding: vec})
 	if err != nil {
 		return nil, err
 	}

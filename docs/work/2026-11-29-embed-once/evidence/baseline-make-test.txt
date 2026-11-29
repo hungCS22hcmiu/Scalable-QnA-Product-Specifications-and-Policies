@@ -1,0 +1,188 @@
+?   	github.com/hung/thesis/gateway/cmd/gateprobe	[no test files]
+ok  	github.com/hung/thesis/gateway/cmd/gateway	(cached)
+ok  	github.com/hung/thesis/gateway/internal/admission	(cached)
+ok  	github.com/hung/thesis/gateway/internal/cache	(cached)
+?   	github.com/hung/thesis/gateway/internal/catalog	[no test files]
+ok  	github.com/hung/thesis/gateway/internal/coalesce	(cached)
+ok  	github.com/hung/thesis/gateway/internal/deps	(cached)
+?   	github.com/hung/thesis/gateway/internal/embed	[no test files]
+ok  	github.com/hung/thesis/gateway/internal/httpapi	(cached)
+ok  	github.com/hung/thesis/gateway/internal/ragclient	(cached)
+?   	github.com/hung/thesis/gateway/internal/ragpb	[no test files]
+ok  	github.com/hung/thesis/gateway/internal/reuse	(cached)
+ok  	github.com/hung/thesis/gateway/internal/telemetry	(cached)
+ok  	github.com/hung/thesis/gateway/internal/testredis	(cached)
+============================= test session starts ==============================
+platform darwin -- Python 3.13.0, pytest-9.1.1, pluggy-1.6.0
+rootdir: /Users/hung/Desktop/Sem1/thesis/rag
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.14.2
+collected 120 items
+
+tests/test_chunkid.py .....                                              [  4%]
+tests/test_dataset_version.py ...                                        [  6%]
+tests/test_edit_failures.py ......                                       [ 11%]
+tests/test_edit_order.py ....                                            [ 15%]
+tests/test_embed_once.py FFFFFF.F.FF                                     [ 24%]
+tests/test_epoch.py .....................                                [ 41%]
+tests/test_generate_prompt.py ...............                            [ 54%]
+tests/test_ingest_nodes.py .....                                         [ 58%]
+tests/test_retrieve_category.py ..........                               [ 66%]
+tests/test_retrieve_own_chunks.py ...........                            [ 75%]
+tests/test_retrieve_scoping.py .....                                     [ 80%]
+tests/test_retrieve_texts.py ...                                         [ 82%]
+tests/test_server_bind.py ..                                             [ 84%]
+tests/test_server_cancel.py .rag.server: Answer stopped after 0.29 s: the RPC ended, the Ollama request was closed
+.....                                       [ 89%]
+tests/test_server_epoch.py ......                                        [ 94%]
+tests/test_server_shutdown.py .....                                      [ 98%]
+tests/test_store_index_ready.py .                                        [ 99%]
+tests/test_store_index_timeout.py .                                      [100%]
+
+=================================== FAILURES ===================================
+_______________ test_case_a_without_a_vector_embeds_exactly_once _______________
+
+rig = <function rig.<locals>.make at 0x10ee21120>
+
+    def test_case_a_without_a_vector_embeds_exactly_once(rig):
+        r = rig(_case_a_nodes())
+        _run_a(r)
+>       assert r.model.calls == 1
+E       AssertionError: assert 2 == 1
+E        +  where 2 = CountingEmbedding(model_name='unknown', embed_batch_size=10, callback_manager=<llama_index.core.callbacks.base.CallbackManager object at 0x10ee16ad0>, num_workers=None, embeddings_cache=None, rate_limiter=None).calls
+E        +    where CountingEmbedding(model_name='unknown', embed_batch_size=10, callback_manager=<llama_index.core.callbacks.base.CallbackManager object at 0x10ee16ad0>, num_workers=None, embeddings_cache=None, rate_limiter=None) = <test_embed_once._Rig object at 0x10ee782f0>.model
+
+tests/test_embed_once.py:160: AssertionError
+_________________ test_case_a_with_a_vector_embeds_zero_times __________________
+
+rig = <function rig.<locals>.make at 0x10ee22480>
+
+    def test_case_a_with_a_vector_embeds_zero_times(rig):
+        r = rig(_case_a_nodes())
+>       _run_a(r, query_embedding=Q)
+
+tests/test_embed_once.py:165: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+rig_ = <test_embed_once._Rig object at 0x10ee16c10>
+kw = {'query_embedding': [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, ...]}
+
+    def _run_a(rig_, **kw):
+>       chunks, ep = retrieve.retrieve("q", top_k=3, product_id=OWN, **kw)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: retrieve() got an unexpected keyword argument 'query_embedding'
+
+tests/test_embed_once.py:140: TypeError
+_______________ test_case_b_without_a_vector_embeds_exactly_once _______________
+
+rig = <function rig.<locals>.make at 0x10ee22020>
+
+    def test_case_b_without_a_vector_embeds_exactly_once(rig):
+        r = rig(_case_b_nodes())
+        _run_b(r)
+>       assert r.model.calls == 1
+E       AssertionError: assert 3 == 1
+E        +  where 3 = CountingEmbedding(model_name='unknown', embed_batch_size=10, callback_manager=<llama_index.core.callbacks.base.CallbackManager object at 0x10ee16ad0>, num_workers=None, embeddings_cache=None, rate_limiter=None).calls
+E        +    where CountingEmbedding(model_name='unknown', embed_batch_size=10, callback_manager=<llama_index.core.callbacks.base.CallbackManager object at 0x10ee16ad0>, num_workers=None, embeddings_cache=None, rate_limiter=None) = <test_embed_once._Rig object at 0x10a93f610>.model
+
+tests/test_embed_once.py:172: AssertionError
+_________________ test_case_b_with_a_vector_embeds_zero_times __________________
+
+rig = <function rig.<locals>.make at 0x10ee23d80>
+
+    def test_case_b_with_a_vector_embeds_zero_times(rig):
+        r = rig(_case_b_nodes())
+>       _run_b(r, query_embedding=Q)
+
+tests/test_embed_once.py:177: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+rig_ = <test_embed_once._Rig object at 0x10ecc6190>
+kw = {'query_embedding': [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, ...]}
+
+    def _run_b(rig_, **kw):
+>       chunks, ep = retrieve.retrieve("q", top_k=3, product_id=OWN, **kw)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: retrieve() got an unexpected keyword argument 'query_embedding'
+
+tests/test_embed_once.py:149: TypeError
+___________ test_the_vector_and_the_text_path_return_the_same_chunks ___________
+
+rig = <function rig.<locals>.make at 0x10eeb7920>
+
+    def test_the_vector_and_the_text_path_return_the_same_chunks(rig):
+        r1 = rig(_case_b_nodes())
+>       with_vec = _run_b(r1, query_embedding=Q)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_embed_once.py:183: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+rig_ = <test_embed_once._Rig object at 0x10ecc7ce0>
+kw = {'query_embedding': [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, ...]}
+
+    def _run_b(rig_, **kw):
+>       chunks, ep = retrieve.retrieve("q", top_k=3, product_id=OWN, **kw)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: retrieve() got an unexpected keyword argument 'query_embedding'
+
+tests/test_embed_once.py:149: TypeError
+_______________________ test_retrieve_passes_the_vector ________________________
+
+seen = []
+
+    def test_retrieve_passes_the_vector(seen):
+        server.RagServicer().Retrieve(
+>           rag_pb2.RetrieveRequest(query="q", product_id=OWN, query_embedding=Q), FakeContext()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        )
+E       ValueError: Protocol message RetrieveRequest has no "query_embedding" field.
+
+tests/test_embed_once.py:227: ValueError
+____________________ test_answer_fallback_passes_the_vector ____________________
+
+seen = []
+
+    def test_answer_fallback_passes_the_vector(seen):
+>       _answer(rag_pb2.AnswerRequest(query="q", product_id=OWN, query_embedding=Q))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: Protocol message AnswerRequest has no "query_embedding" field.
+
+tests/test_embed_once.py:242: ValueError
+______________ test_retrieve_refuses_a_vector_of_the_wrong_length ______________
+
+seen = []
+
+    def test_retrieve_refuses_a_vector_of_the_wrong_length(seen):
+        with pytest.raises(Aborted) as exc:
+            server.RagServicer().Retrieve(
+>               rag_pb2.RetrieveRequest(query="q", query_embedding=[0.1, 0.2, 0.3]), FakeContext()
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            )
+E           ValueError: Protocol message RetrieveRequest has no "query_embedding" field.
+
+tests/test_embed_once.py:257: ValueError
+_______________ test_answer_refuses_a_vector_of_the_wrong_length _______________
+
+seen = []
+
+    def test_answer_refuses_a_vector_of_the_wrong_length(seen):
+        with pytest.raises(Aborted) as exc:
+>           _answer(rag_pb2.AnswerRequest(query="q", query_embedding=[0.1, 0.2, 0.3]))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           ValueError: Protocol message AnswerRequest has no "query_embedding" field.
+
+tests/test_embed_once.py:265: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_embed_once.py::test_case_a_without_a_vector_embeds_exactly_once
+FAILED tests/test_embed_once.py::test_case_a_with_a_vector_embeds_zero_times
+FAILED tests/test_embed_once.py::test_case_b_without_a_vector_embeds_exactly_once
+FAILED tests/test_embed_once.py::test_case_b_with_a_vector_embeds_zero_times
+FAILED tests/test_embed_once.py::test_the_vector_and_the_text_path_return_the_same_chunks
+FAILED tests/test_embed_once.py::test_retrieve_passes_the_vector - ValueError...
+FAILED tests/test_embed_once.py::test_answer_fallback_passes_the_vector - Val...
+FAILED tests/test_embed_once.py::test_retrieve_refuses_a_vector_of_the_wrong_length
+FAILED tests/test_embed_once.py::test_answer_refuses_a_vector_of_the_wrong_length
+======================== 9 failed, 111 passed in 17.12s ========================
+make: *** [test] Error 1

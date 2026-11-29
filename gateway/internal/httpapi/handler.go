@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -388,57 +387,45 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 
 	pastTier1 = true
 
-	// --- Embed and retrieve CONCURRENTLY. Both are needed before the rule can decide, and
-	// serialising them made the hit path their sum (~15 ms + ~18 ms) when it need only be their
-	// maximum. They are independent: the embedding is of the query text, the retrieval is over
-	// the corpus, and neither reads the other's output.
+	// --- Embed, THEN retrieve (ADR-037). Retrieval takes the vector as input, so the RAG service
+	// embeds nothing: every Tier-1 miss makes exactly one embedding call, the gateway's. The two
+	// used to run in parallel, but the embedding runner serves one slot, so the second call only
+	// waited behind the first inside Ollama, and the service then embedded the query again for each
+	// of its up-to-three searches. Serial sends less work instead of the same work in parallel.
 	//
-	// Retrieval is speculative -- it now runs even for a request that will find no candidate above
-	// tau. That is cheap but NOT free until the miss path stops retrieving a
-	// second time inside Answer (rag/src/rag/server.py Answer -> retrieve.retrieve). Until that
-	// lands, a below-tau miss performs two retrievals where it previously performed one. The
-	// trade is deliberate: ~18 ms of retrieval against a multi-second generation.
+	// So t_embed_ms and t_overlap_ms no longer overlap in wall-clock, and t_overlap_ms holds no
+	// embedding in configurations 3-5 (interfaces.md H, v0.41).
 	//
-	// Both spans are measured INDEPENDENTLY and now overlap in wall-clock, so they no longer sum
-	// to the total. interfaces.md F already allows that -- "the stage sums need not equal the
-	// total" -- and deriving either by subtraction would be wrong here in a way it was not before.
+	// Retrieval is speculative -- it runs even for a request that will find no candidate above tau --
+	// and its chunk ids are handed to Answer, so a miss does not retrieve a second time.
 	var (
 		vec       []float32
 		retrieved *ragclient.RetrieveResult
-		wg        sync.WaitGroup
 	)
-	// Configurations 1 and 2 never search Tier 2, so they never embed (h.embeds(), config.go); retrieval
-	// runs in every configuration, because the generation that follows a miss is handed these chunks.
+	// Configurations 1 and 2 never search Tier 2, so they never embed (h.embeds(), config.go); they
+	// send no vector, and the service embeds once itself. Retrieval runs in every configuration,
+	// because the generation that follows a miss is handed these chunks.
 	if h.embeds() {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			embedStart := time.Now()
-			v, err := h.Embed.Query(ctx, req.Question)
-			timings.Embed = time.Since(embedStart)
-			if err != nil {
-				// Degrade to MISS rather than fail. A Tier-2 outage should cost hit rate, not
-				// availability, and a 500 here is an outcome that fits none of the categories
-				// the evaluation counts.
-				log.Printf("gateway: request_id=%s embed failed, degrading to MISS: %v", requestID, err)
-				return
-			}
-			vec = v
-		}()
-	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		retrieveStart := time.Now()
-		r, err := h.RAG.Retrieve(ctx, req.Question, topKServerDefault, req.ProductID)
-		timings.Overlap = time.Since(retrieveStart)
+		embedStart := time.Now()
+		v, err := h.Embed.Query(ctx, req.Question)
+		timings.Embed = time.Since(embedStart)
 		if err != nil {
-			log.Printf("gateway: request_id=%s retrieve failed, degrading to MISS: %v", requestID, err)
-			return
+			// Degrade to MISS rather than fail. A Tier-2 outage should cost hit rate, not
+			// availability, and a 500 here is an outcome that fits none of the categories
+			// the evaluation counts. vec stays nil, so Retrieve below goes by text.
+			log.Printf("gateway: request_id=%s embed failed, degrading to MISS; retrieving by text: %v", requestID, err)
+		} else {
+			vec = v
 		}
-		retrieved = r
-	}()
-	wg.Wait()
+	}
+	retrieveStart := time.Now()
+	got, retrieveErr := h.RAG.RetrieveWithVector(ctx, req.Question, vec, topKServerDefault, req.ProductID)
+	timings.Overlap = time.Since(retrieveStart)
+	if retrieveErr != nil {
+		log.Printf("gateway: request_id=%s retrieve failed, degrading to MISS: %v", requestID, retrieveErr)
+	} else {
+		retrieved = got
+	}
 
 	// --- Tier 2: nearest neighbour, then the rule of this configuration (config.go). ---
 	// none: no search. cache or product: configurations 3 and 3', similarity alone (trySimilarity).
@@ -597,7 +584,7 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		// Hand the service the chunks already retrieved above, so it does not retrieve a second
 		// time. retrievedIDs is nil when retrieval failed, in which case the service
 		// falls back to retrieving for itself rather than generating over nothing.
-		result, err := h.RAG.Answer(ctx, req.Question, topKServerDefault, retrievedIDs, req.ProductID)
+		result, err := h.RAG.AnswerWithVector(ctx, req.Question, vec, topKServerDefault, retrievedIDs, req.ProductID)
 		generateMS = msPtr(time.Since(genStart))
 		if err != nil {
 			return nil, err

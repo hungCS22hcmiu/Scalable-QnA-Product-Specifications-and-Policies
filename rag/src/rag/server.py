@@ -29,6 +29,22 @@ def _stop_on_rpc_end(context) -> threading.Event:
     return stop
 
 
+def _vector(request, context) -> list[float] | None:
+    """The request's query vector, None when it has none (the text path, exactly as before).
+
+    A vector that is not EMBEDDING_DIM long is an error, never a search: a wrong-size vector would
+    be scored against the index or fail deep inside it (interfaces.md §B v0.41)."""
+    if not request.query_embedding:
+        return None
+    vec = list(request.query_embedding)
+    if len(vec) != config.EMBEDDING_DIM:
+        context.abort(
+            grpc.StatusCode.INVALID_ARGUMENT,
+            f"query_embedding has {len(vec)} values, expected {config.EMBEDDING_DIM}",
+        )
+    return vec
+
+
 class RagServicer(rag_pb2_grpc.RagServiceServicer):
     def Retrieve(self, request, context):
         # The epoch is read BEFORE the chunk texts (interfaces.md E order rule) and is the value
@@ -36,8 +52,12 @@ class RagServicer(rag_pb2_grpc.RagServiceServicer):
         # retrieval that straddled an edit would carry the new epoch over pre-edit text, pass the
         # gateway's write-back guard and cache stale text with no trace.
         ep = epoch.read()
+        vec = _vector(request, context)
         top_k = request.top_k or config.TOP_K
-        chunks, _ = retrieve.retrieve(request.query, top_k=top_k, product_id=request.product_id)
+        kwargs = {"top_k": top_k, "product_id": request.product_id}
+        if vec is not None:
+            kwargs["query_embedding"] = vec
+        chunks, _ = retrieve.retrieve(request.query, **kwargs)
         # texts[i] must be the text of chunk_ids[i] (interfaces.md B v0.9). All three arrays come
         # from this one list; a shifted texts would score a cached answer against the wrong chunk
         # with no error anywhere. Proved against Redis by `make seam-check`.
@@ -52,18 +72,20 @@ class RagServicer(rag_pb2_grpc.RagServiceServicer):
         started = time.monotonic()
         stop = _stop_on_rpc_end(context)
         ep = epoch.read()  # first, before any chunk text is read: same rule as Retrieve above
+        vec = _vector(request, context)
         top_k = request.top_k or config.TOP_K
         # Single retrieval: when the caller has already retrieved for this query,
         # ground on exactly its
-        # chunks instead of retrieving again. The gateway runs its retrieval concurrently with the
-        # embedding, so a banded miss would otherwise retrieve twice -- and the second one re-embeds
-        # the query, which is the expensive half.
+        # chunks instead of retrieving again. The gateway retrieves first, so a banded miss would
+        # otherwise retrieve twice -- and the second one re-embeds the query, which is the
+        # expensive half. The vector is used only by the fallback below.
         if request.retrieved_chunk_ids:
             chunks, _ = retrieve.fetch_by_ids(list(request.retrieved_chunk_ids))
         else:
-            chunks, _ = retrieve.retrieve(
-                request.query, top_k=top_k, product_id=request.product_id
-            )
+            kwargs = {"top_k": top_k, "product_id": request.product_id}
+            if vec is not None:
+                kwargs["query_embedding"] = vec
+            chunks, _ = retrieve.retrieve(request.query, **kwargs)
         try:
             with generate.stop_when(stop):
                 text = generate.generate(request.query, chunks)

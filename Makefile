@@ -59,7 +59,7 @@ DATASET_VERSION ?= v2
 export DATASET_VERSION
 
 .DEFAULT_GOAL := help
-.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
+.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check seam-vector-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
 
 help: ## Show targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -487,6 +487,41 @@ seam-check: ## Item 1.4: texts flow Python -> Go aligned, oracle = Redis (NOT a 
 	   echo "FAIL — the test did not genuinely run (a skip, no matching test, or a cached result)"; exit 1; \
 	 fi; \
 	 echo "  PASS — texts aligned with chunk_ids on L1-L3, splice fired, shift rejected. Log: $$log"
+
+# Item 7.0: the vector path (docs/work/2026-11-29-embed-once/design.md section 3). seam-check's guards,
+# same reasons: it OWNS its rag.server on a private port, and it fails unless the log shows every subtest
+# PASS. The startup block is COPIED from seam-check, not shared, so that editing this target can never
+# reopen item 1.4's verified one. The embedding is made by the gateway's own embed.Client. Loads
+# nomic-embed-text, not the LLM. Not a measurement; the pressure level is recorded, not gated on.
+seam-vector-check: ## Item 7.0: Retrieve with the gateway's vector returns the text path's chunks, oracle = Redis (NOT a measurement)
+	@set -euo pipefail; \
+	 log="$(SEAM_LOG)"; [ -n "$$log" ] || log=$$(mktemp -t seam-vector-check); \
+	 echo "  memory pressure level: $$(sysctl -n kern.memorystatus_vm_pressure_level) (1 = normal/green, 2 = warn, 4 = critical; recorded, not gated)"; \
+	 redis-cli -u $(SEAM_REDIS_URL) PING >/dev/null 2>&1 || { echo "FAIL — redis unreachable at $(SEAM_REDIS_URL)"; exit 1; }; \
+	 n=$$( (lsof -t -nP -iTCP:50051 -sTCP:LISTEN 2>/dev/null || true) | sort -u | wc -l | tr -d ' '); \
+	 echo "  info: $$n process(es) listening on :50051 (rag-server-reuseport; not used by this check)"; \
+	 if lsof -t -nP -iTCP:$(SEAM_PORT) -sTCP:LISTEN >/dev/null 2>&1; then \
+	   echo "FAIL — port $(SEAM_PORT) already has a listener; SO_REUSEPORT would share it"; exit 1; \
+	 fi; \
+	 ( cd $(RAG) && RAG_GRPC_ADDR=127.0.0.1:$(SEAM_PORT) REDIS_URL=$(SEAM_REDIS_URL) exec $(PY) -m rag.server ) & \
+	 rag_pid=$$!; \
+	 trap 'kill $$rag_pid 2>/dev/null || true' EXIT INT TERM; \
+	 for i in $$(seq 60); do \
+	   kill -0 $$rag_pid 2>/dev/null || { echo "FAIL — rag.server exited on startup"; exit 1; }; \
+	   if nc -z 127.0.0.1 $(SEAM_PORT) 2>/dev/null; then break; fi; \
+	   [ $$i -lt 60 ] || { echo "FAIL — rag.server not listening on $(SEAM_PORT) after 30 s"; exit 1; }; \
+	   sleep 0.5; \
+	 done; \
+	 echo "  rag.server pid $$rag_pid on 127.0.0.1:$(SEAM_PORT), started from the working tree"; \
+	 ( cd $(GATEWAY) && RAG_SEAM_ADDR=127.0.0.1:$(SEAM_PORT) REDIS_URL=$(SEAM_REDIS_URL) \
+	   go test -count=1 -v -run '^TestSeamVector$$' ./internal/ragclient/ ) 2>&1 | tee "$$log"; \
+	 for want in TestSeamVector TestSeamVector/power TestSeamVector/power-scoped TestSeamVector/policy TestSeamVector/policy-scoped TestSeamVector/crossed; do \
+	   grep -q -- "--- PASS: $$want (" "$$log" || { echo "FAIL — no '--- PASS: $$want' in $$log"; exit 1; }; \
+	 done; \
+	 if grep -qE -- '--- SKIP|no tests to run|\(cached\)' "$$log"; then \
+	   echo "FAIL — the test did not genuinely run (a skip, no matching test, or a cached result)"; exit 1; \
+	 fi; \
+	 echo "  PASS — the gateway's vector returns the text path's chunks (ids, order, texts, scores within 1e-6), and the crossed case follows the vector. Log: $$log"
 
 # Item 2.1: the lexical support gate fed with text from the running retrieval service
 # (docs/work/2026-10-10-support-gate-lexical-arm/plan.md, step 8b). seam-check's guards, same

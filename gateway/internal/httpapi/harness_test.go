@@ -499,11 +499,13 @@ type fakeRAG struct {
 
 type retrieveCall struct {
 	query, productID string
+	vector           []float32
 }
 
 type answerCall struct {
 	query, productID string
 	retrievedIDs     []string
+	vector           []float32
 }
 
 func (f *fakeRAG) violate(format string, args ...any) error {
@@ -531,7 +533,7 @@ func retrieval(p product) *ragpb.RetrieveResponse {
 
 func (f *fakeRAG) Retrieve(_ context.Context, req *ragpb.RetrieveRequest) (*ragpb.RetrieveResponse, error) {
 	f.mu.Lock()
-	f.retrieves = append(f.retrieves, retrieveCall{query: req.GetQuery(), productID: req.GetProductId()})
+	f.retrieves = append(f.retrieves, retrieveCall{query: req.GetQuery(), productID: req.GetProductId(), vector: append([]float32(nil), req.GetQueryEmbedding()...)})
 	injected := f.retrieveErr
 	if injected != nil {
 		f.retrieveErrsReturned++
@@ -557,6 +559,7 @@ func (f *fakeRAG) Answer(req *ragpb.AnswerRequest, stream grpc.ServerStreamingSe
 		query:        req.GetQuery(),
 		productID:    req.GetProductId(),
 		retrievedIDs: append([]string(nil), req.GetRetrievedChunkIds()...),
+		vector:       append([]float32(nil), req.GetQueryEmbedding()...),
 	})
 	hook := f.answerHook
 	epoch := f.answerEpoch
