@@ -24,6 +24,9 @@ docs/0-Thesis-Report/
 # Un-ignore once the terms are verified, or ship a download+build script and a
 # hash manifest instead of the raw data.
 data/v1/
+# The demo admin page saves the original text of every chunk it edits here (Amazon-PQA text, which
+# may not be published).
+data/demo-edits/
 # v1-draft is the same unresolved licence, one directory earlier in the pipeline.
 # 175 files from the retired fetch script (wrong dataset) were once staged here by mistake. The
 # Amazon-PQA builder (experiments/scripts/build_pqa.py) writes data/v1-draft/pqa/ and is the only

@@ -58,8 +58,15 @@ export DATASET_EPOCH_FILE
 DATASET_VERSION ?= v2
 export DATASET_VERSION
 
+# The demo admin service (rag/src/rag/admin.py, demo runs only). DEMO_EDITS_FILE holds the ORIGINAL text and
+# vector of every chunk the admin page edited, so a restore is byte-exact; FREEZE_FILE is the freeze the
+# corpus is compared with ("pristine"). Both absolute and exported, as DATASET_EPOCH_FILE is.
+DEMO_EDITS_FILE ?= $(CURDIR)/data/demo-edits/originals.json
+FREEZE_FILE ?= $(CURDIR)/data/$(DATASET_VERSION)-freeze.json
+export DEMO_EDITS_FILE FREEZE_FILE
+
 .DEFAULT_GOAL := help
-.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check seam-vector-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
+.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check seam-vector-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status demo-edits-check test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
 
 help: ## Show targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -153,7 +160,7 @@ redis-check: ## Verify the cache/dependency eviction split is safe (interfaces.m
 # The rule that keeps this honest: a latency printed by `dev` is NOT citable, and the banner says
 # so on every run. The hazard was never the relaxed run — it is a demo number drifting onto a slide.
 
-measure: env-check redis-check ## Gate a MEASURED run (proposal 7 validity rule)
+measure: env-check redis-check demo-edits-check ## Gate a MEASURED run (proposal 7 validity rule)
 	@zone=$$(sysctl -n kern.memorystatus_vm_pressure_level); \
 	 if [ "$$zone" != "1" ]; then \
 	   echo "FAIL — memory pressure level $$zone (1=normal/green, 2=warn/yellow, 4=critical/red)."; \
@@ -207,6 +214,24 @@ dev: redis-check ## Run redis + rag service + gateway locally (FUNCTIONAL — nu
 	   sleep 0.5; \
 	 done; \
 	 echo "  rag.server pid $$rag_pid listening on :$$rag_port"; \
+	 admin_pid=; \
+	 if [ -z "$${RUN_ID}" ]; then \
+	   admin_addr=$${ADMIN_ADDR:-127.0.0.1:8091}; admin_port=$${admin_addr##*:}; \
+	   held=$$(lsof -t -nP -iTCP:$$admin_port -sTCP:LISTEN 2>/dev/null | sort -u | tr '\n' ' '); \
+	   if [ -n "$$held" ]; then echo "FAIL — :$$admin_port is already held by PID $$held(a stale rag.admin?)."; exit 1; fi; \
+	   ( cd $(RAG) && exec $(PY) -m rag.admin ) & \
+	   admin_pid=$$!; \
+	   trap 'kill $$rag_pid $$admin_pid 2>/dev/null' EXIT INT TERM; \
+	   for i in $$(seq 60); do \
+	     kill -0 $$admin_pid 2>/dev/null || { echo "FAIL — rag.admin exited on startup"; exit 1; }; \
+	     if lsof -a -p $$admin_pid -nP -iTCP:$$admin_port -sTCP:LISTEN >/dev/null 2>&1; then break; fi; \
+	     [ $$i -lt 60 ] || { echo "FAIL — rag.admin not listening on :$$admin_port after 30 s"; exit 1; }; \
+	     sleep 0.5; \
+	   done; \
+	   echo "  rag.admin pid $$admin_pid listening on :$$admin_port (demo edits; refused when RUN_ID is set)"; \
+	   ( cd $(RAG) && $(PY) -m rag.admin check ) || echo "  WARNING — admin check failed (corpus status unknown)"; \
+	   export ADMIN_URL=http://127.0.0.1:$$admin_port; \
+	 fi; \
 	 if [ -z "$${RUN_ID}" ] && [ -z "$${LANE_SIGMA+x}" ] && [ -z "$${LANE_SIGMA_HI+x}" ]; then \
 	   export LANE_SIGMA_HI=0.60; \
 	   echo "  MIXED lane ON for this demo run (LANE_SIGMA_HI=0.60, the ADR-016 on arm). A run with RUN_ID,"; \
@@ -712,9 +737,14 @@ judge-sanity: ## Item 5.1: judge hand-made pairs; any wrong verdict exits 1 (loa
 # is in docs/preregistration.md.
 SWEEP_EVIDENCE ?= docs/work/2026-11-18-config-sweep/evidence
 
-sweep: ## Item 6.2: run the cells of a cell file, resumable; waits for green pressure (SPLIT=validation|test CELLS=<file> DRY=1 LIMIT=n)
+sweep: demo-edits-check ## Item 6.2: run the cells of a cell file, resumable; waits for green pressure (SPLIT=validation|test CELLS=<file> DRY=1 LIMIT=n)
 	$(if $(DRY),,caffeinate -i )$(PY) experiments/scripts/sweep.py run --split "$(or $(SPLIT),validation)" \
 	  $(if $(CELLS),--cells "$(CELLS)",) $(if $(DRY),--dry,) $(if $(LIMIT),--limit $(LIMIT),) --evidence "$(SWEEP_EVIDENCE)"
+
+# A measured run refuses while a demo edit is not restored: the admin page can change the frozen corpus, and
+# a run on a changed corpus is not the run the freeze describes. Fails only when the corpus is modified.
+demo-edits-check: ## Fail unless the corpus is pristine and no demo edit is saved (Redis up)
+	@cd $(RAG) && $(PY) -m rag.admin check --strict
 
 sweep-status: ## Item 6.2: one row per cell; exit 0 only when every cell has exactly one done run (SPLIT= CELLS= IDS=1 prints the done RUN_IDs)
 	@$(PY) experiments/scripts/sweep.py status --split "$(or $(SPLIT),validation)" $(if $(CELLS),--cells "$(CELLS)",) $(if $(IDS),--ids,)

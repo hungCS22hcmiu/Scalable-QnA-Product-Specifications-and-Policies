@@ -18,6 +18,8 @@ export default defineConfig({
       '/ask': 'http://localhost:8080',
       '/products': 'http://localhost:8080',
       '/stats': 'http://localhost:8080',
+      '/demo': 'http://localhost:8080',
+      '/admin': 'http://localhost:8080',
     },
   },
 })

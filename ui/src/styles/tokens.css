@@ -1,0 +1,43 @@
+/* Design tokens. Light theme only. The outcome colours are the thesis figures' palette (Okabe-Ito):
+   the same four hues the plots use, so the demo and the report read as one piece. The -text variants
+   are darker shades of the same hues for small text on a white or tinted background (contrast >= 4.5:1);
+   the plain colour stays for borders, dots and bars. */
+:root {
+  --bg: #f6f8fc;
+  --surface: #ffffff;
+  --surface-2: #eef3fb;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-faint: #94a3b8;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-soft: #e8effd;
+
+  --t1: #009e73;
+  --t2: #0072b2;
+  --miss: #e69f00;
+  --shed: #d55e00;
+  --t1-text: #00674b;
+  --t2-text: #005a8d;
+  --miss-text: #8a5a00;
+  --shed-text: #a33f00;
+  --danger: #b42318;
+  --danger-soft: #fef0ee;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 4px 16px rgb(15 23 42 / 0.06);
+  --focus: 0 0 0 3px rgb(29 78 216 / 0.35);
+
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 28px;
+  --fs-2xl: 40px;
+
+  --topbar-h: 64px;
+  --console-w: 280px;
+  --max-w: 1200px;
+}

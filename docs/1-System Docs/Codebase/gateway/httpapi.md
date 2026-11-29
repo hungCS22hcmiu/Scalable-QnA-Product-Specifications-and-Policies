@@ -16,7 +16,9 @@ together. It serves **S1, S2, C1, C2 and C3** at their meeting point.
 | `POST /ask` | `Ask` (`handler.go`) | a question; the measured path |
 | `POST /invalidate` | `Invalidate` (`invalidate.go`) | a source edit; loopback only |
 | `GET /products` | `Products` (`browse.go`) | the demo's product list |
-| `GET /stats` | `Stats` (`browse.go`) | the demo's counters |
+| `GET /stats` | `Stats` (`browse.go`) | the demo's counters, and the running configuration |
+| `GET /products/{doc_id}` | `ProductDetail` (`browse.go`) | one product with its chunks, and the policies of its category |
+| `/admin/api/*` | `adminHandler` (`cmd/gateway/admin_route.go`) | the demo's admin page; forwarded to the admin service, or 503 |
 
 ## 2. Boundaries
 
@@ -176,7 +178,20 @@ accepted and passed on in the event, but nothing reads them to choose an entry. 
 
 `Counters` (`requests`, `tier1_hits`, `tier2_hits`, `misses`, `shed`, `coalesced`, `generations_run`, and the derived
 `generations_avoided` and `hit_rate`) are bumped from each finished record, so they cannot disagree with the log. `Stats` serves them; `Products` serves `catalog.Products` (an empty
-list when there is no catalog). Neither is on a measured path.
+list when there is no catalog). None of these is on a measured path.
+
+`Stats` also returns a `config` object: `config_id`, `support_gate`, `mixed_lane`, `search_scope`, `cache_writes` and
+`invalidation` (true when an invalidator is wired, so only configuration 5). It is built from the same helpers the
+evaluation record's labels come from, so the page and the log cannot disagree.
+
+`ProductDetail` answers `GET /products/{doc_id}` with `{product, policies}`. `product` is the document with its chunks
+in order (`chunk_id`, `ordinal`, `text`). `policies` are the policy documents of the product's category, sorted by doc
+ID. Any other method gets 405; no catalog gets 503; an unknown ID gets 404. The reads are `catalog.Document` and
+`catalog.Policies`.
+
+`/admin/api/` is wired in `main.go`. With `ADMIN_URL` set (only `make dev` without `RUN_ID` sets it) the gateway
+forwards to the admin service (`rag/src/rag/admin.py`). Without it, the route answers 503 `{"error":"admin_unavailable"}`,
+so the page fallback never answers an API call with HTML.
 
 ### `types.go`
 

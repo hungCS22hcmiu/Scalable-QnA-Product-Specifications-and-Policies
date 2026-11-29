@@ -721,6 +721,13 @@ func main() {
 	// /stats is explicitly not the measurement channel -- that is the evaluation log.
 	mux.HandleFunc("/products", handler.Products)
 	mux.HandleFunc("/stats", handler.Stats)
+	mux.HandleFunc("/products/", handler.ProductDetail)
+	mux.HandleFunc("/demo/nearest", handler.NearestAnywhere) // demo UI only; read-only, never on /ask
+	adminAPI, adminErr := adminHandler(os.Getenv("ADMIN_URL"))
+	if adminErr != nil {
+		log.Fatalf("gateway: %v", adminErr)
+	}
+	mux.Handle("/admin/api/", adminAPI)
 
 	// The built UI is served BY THE GATEWAY, not by a dev server. That is deliberate: at demo
 	// time there is no Node process competing for the memory envelope the thesis is about, and

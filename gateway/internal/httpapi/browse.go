@@ -2,8 +2,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/hung/thesis/gateway/internal/catalog"
 )
@@ -58,6 +62,29 @@ type statsResponse struct {
 	// counting it as a miss would let the hit rate be improved by shedding harder
 	// (the evaluation keeps goodput and sheds separate for the same reason).
 	HitRate float64 `json:"hit_rate"`
+
+	// Config labels the running configuration for the demo UI's badge. It is built from the same helpers the
+	// evaluation record's labels come from, so the badge and the log cannot disagree.
+	Config *configInfo `json:"config,omitempty"`
+
+	// BootID is new every time the gateway process starts (bootID below). The demo UI's session log keeps
+	// the BootID it was written under and empties itself when it changes, so the log, like these counters,
+	// covers one run of the gateway: clearing the cache needs the gateway stopped (make cache-reset), so a
+	// cleared cache always comes with a new BootID. It is NOT the evaluation's RUN_ID.
+	BootID string `json:"boot_id"`
+}
+
+// bootID is set once, when the process starts. Unique enough to tell two gateway runs apart; it carries no
+// meaning beyond that.
+var bootID = strconv.FormatInt(time.Now().UnixNano(), 36)
+
+type configInfo struct {
+	ConfigID     int    `json:"config_id"`
+	SupportGate  string `json:"support_gate"`
+	MixedLane    string `json:"mixed_lane"`
+	SearchScope  string `json:"search_scope"`
+	CacheWrites  string `json:"cache_writes"`
+	Invalidation bool   `json:"invalidation"`
 }
 
 // record bumps the counters from a finished request's evaluation record. Called from Ask's
@@ -110,7 +137,54 @@ func (c *Counters) snapshot() statsResponse {
 
 // Stats serves GET /stats for the demo's counters sidebar.
 func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, h.Counters.snapshot())
+	snap := h.Counters.snapshot()
+	snap.Config = &configInfo{
+		ConfigID:     h.ConfigID,
+		SupportGate:  h.SupportGate.String(),
+		MixedLane:    h.LaneBand.Arm(),
+		SearchScope:  string(h.searchScope()),
+		CacheWrites:  h.cacheWrites(),
+		Invalidation: h.Invalidator != nil,
+	}
+	snap.BootID = bootID
+	writeJSON(w, snap)
+}
+
+// ProductDetail serves GET /products/{doc_id}: the product with its chunks, and the policy documents of its
+// category. The product page shows them so a tester can check an answer by eye. Demo-only, read-only.
+func (h *Handler) ProductDetail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeJSONStatus(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return
+	}
+	if h.Catalog == nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "catalog_unavailable"})
+		return
+	}
+	docID := strings.TrimPrefix(r.URL.Path, "/products/")
+	if docID == "" || strings.Contains(docID, "/") {
+		writeJSONStatus(w, http.StatusNotFound, map[string]string{"error": "product_not_found"})
+		return
+	}
+	product, err := h.Catalog.Document(r.Context(), docID)
+	if errors.Is(err, catalog.ErrNotFound) {
+		writeJSONStatus(w, http.StatusNotFound, map[string]string{"error": "product_not_found"})
+		return
+	}
+	if err != nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "catalog_unavailable", "reason": err.Error()})
+		return
+	}
+	policies, err := h.Catalog.Policies(r.Context(), product.Category)
+	if err != nil {
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": "catalog_unavailable", "reason": err.Error()})
+		return
+	}
+	if policies == nil {
+		policies = []catalog.Doc{}
+	}
+	writeJSON(w, map[string]any{"product": product, "policies": policies})
 }
 
 // Products serves GET /products for the demo's product list.
