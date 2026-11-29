@@ -139,7 +139,7 @@ report (`Tier 2.md` §12a, row 2).
 ## 6. Limitations to state with this figure
 
 - **Written by a model (Claude)**, to rules fixed in advance. So the judge is **not** Claude: it is `gemma3:4b`, with
-  references written by `qwen3.5:4b` (ADR-022, ADR-023; [`Judge and noise floor.md`](Judge%20and%20noise%20floor.md)).
+  references written by `qwen3.5:4b` (ADR-022, ADR-023; [`Judge and noise floor.md`](../Evaluation/Judge%20and%20noise%20floor.md)).
 - **Mostly literal.** Conditions are rarely said in other words, so synonym errors (`RAG.md` §5) are understated.
 - **G1 failed** (21 of about 50 pairs; 26 on today's retrieval): less power to show C1 on same-product traps.
 

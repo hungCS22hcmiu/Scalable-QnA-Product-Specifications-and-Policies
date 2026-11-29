@@ -103,7 +103,7 @@ answer reusable at all.
 **Pinned.** `generate.prompt_sha256()` is the sha256 of the system text, a zero byte and the template
 (`7a6acf97…`). A test pins it, and every run manifest records it. **The old one-part prompt lives on only in the
 reference writer** (`experiments/judge/reference-prompt-v1.txt`, ADR-023), so the judge's references did not change
-when the served prompt did ([`Judge and noise floor.md`](Judge%20and%20noise%20floor.md)).
+when the served prompt did ([`Judge and noise floor.md`](../Evaluation/Judge%20and%20noise%20floor.md)).
 
 ## 3. Why one slot, and what it means
 

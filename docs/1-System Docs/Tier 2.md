@@ -967,7 +967,7 @@ When retrieval picks the wrong document, the answer is wrong **even with no cach
 from the wrong evidence, and the cache then serves that wrong answer again. The judge's reference is written
 from the question's **gold** documents, not from what retrieval returned (ADR-022), so the judge does see this
 error, and the record files it under the layer `retrieval` or `inherited`, not under `reuse`. See
-[`Pipelines/Judge and noise floor.md`](Pipelines/Judge%20and%20noise%20floor.md).
+[`Evaluation/Judge and noise floor.md`](Evaluation/Judge%20and%20noise%20floor.md).
 
 **False misses — the model runs although a right answer was stored.**
 

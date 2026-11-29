@@ -78,6 +78,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-036 | `CONFIG_ID` chooses the served path: six values, the arms of 1 to 3, invalidation in 5 only, two record keys, one write switch | decided (the author, by approving the design of the trail `docs/work/2026-11-17-config-selection/`, 2026-11-18; built in the same trail, `interfaces.md` v0.39) | none — no run selected a path; the seven runs labelled 4 read as `search_scope: namespace`, `cache_writes: on` |
 | ADR-037 | The gateway embeds each question once and passes the vector to retrieval | decided (the author, by approving the design of the trail `docs/work/2026-11-29-embed-once/`, 2026-11-29; built in the same trail, `interfaces.md` v0.41) | none — no run_id; hits, misses, causes and false hits of the seven runs stand; their `t_embed_ms`, `t_overlap_ms` and `t_total_ms` do not pool with any later run |
 | ADR-038 | The generator states each case the facts give, and a refusal is kept apart from a real answer | decided (the author, in chat, 2026-11-29; a quick fix outside the task flow, at the author's request) | none — no run_id is a headline run; the seven exploratory runs in experiments/results/ used the old prompt (7a6acf97…), so their generated answers do not pool with any run after this change |
+| ADR-039 | The judge's floor is measured again on `v2`, and the two headline points are labelled by hand | decided (the author, in chat, 2026-11-30: 300 hits a point, 3′ not audited, seed 39); built in item 6.2's trail, `design.md` §3 D3; its rules enter the green-rule entry before the first cell | none — no sweep point exists; ADR-026's floor stays the floor of every `v1` run |
 
 ---
 
@@ -2955,3 +2956,50 @@ the path, and the choices below are fixed. They build ADR-019, ADR-033 and ADR-0
 - **Invalidates:** none — no run_id is a headline run (the sweep has not started). The seven exploratory runs used the
   old prompt; their generated answers do not pool with any run after this change.
 
+### ADR-039 — The judge's floor is measured again on `v2`, and the two headline points are labelled by hand
+**Decided (method)** · 2026-11-30 · the author, in chat (the sample size, no audit of 3′, the seed) · *super-plan.md item
+6.2; ADR-026, ADR-032, ADR-034, ADR-038; metrics.md M08; preregistration.md Entries 5, 9, 11; trail
+docs/work/2026-11-18-config-sweep/ (`design.md` §3 D3)*
+
+- **Why.** ADR-026's floor was measured once: 79 hits of one `v1` run, the old prompt (`7a6acf97…`), configuration 4,
+  τ 0.85. Item 6.2 runs on `v2` with ADR-038's prompt (`dd51a127…`), whose answers often state two cases, across five
+  configurations and ten τ. That the judge's error carries over is assumed, not measured. And the judge's false alarm
+  alone (13.5 %) is above δ, so no judged or corrected rate can show a point below 5 %. The four judged exploratory runs
+  (`citable: no`, configuration 4, τ 0.85) give a corrected a′ of 6.0 % to 13.3 %, with intervals from 0 % to 33–52 %.
+- **Unchanged:** δ 5 %, the judge `judge-v1`, the references, ADR-026's correction method, a′ (ADR-032), the τ grid,
+  the cells and the objective (Entries 10 and 11).
+- **Part A — a `v2` floor, for every `v2` point.**
+  - *When:* after the 52 validation cells are judged, before `select-point` runs on them.
+  - *Frame:* every judged hit of the 52 cells, one row per verdict key.
+  - *Sample:* 150 hits, 30 from each τ-dependent family (configuration 3, 3′, and the three arms of 4), each family's 30
+    drawn without replacement by `random.Random(39)` from its cells' keys sorted by verdict key. Configurations 1 and 2
+    have no Tier-2 hit and are not in the frame.
+  - *Labelling:* Entry 5's procedure and rubric: the blind sheet (question, product, gold evidence, answer; no reference,
+    verdict, cache outcome, configuration, τ or overlap), lock, then the second sheet that checks the reference.
+  - *Rule, with no condition:* the `v2` floor is the floor of the selection, the headline and every corrected `v2` rate.
+    The `v1` floor is printed beside it once, with whether the `v2` rates fall inside its intervals: a check, never a
+    switch. If the correction is refused at a corner, or reads `consistent: false`, the task stops for the author
+    before any selection.
+  - *Per family:* false alarm and miss are printed for each family. They are descriptive and decide nothing.
+- **Part B — the two headline points, labelled by hand on test.**
+  - *Points:* the two the headline compares, as chosen on validation: configuration 4's chosen arm (configuration 5's
+    row) and configuration 3's point. 3′ is read by slice (ADR-034) and is not audited. No other point is audited, and
+    none is chosen after the audit.
+  - *Sample:* 300 hits a point, without replacement by `random.Random(39)` over the keys sorted by verdict key; every
+    hit if a point has fewer.
+  - *Two passes:* pass 1 labels each sampled hit's answer for its question; pass 2 labels, for each hit marked
+    `incorrect`, its entry's MISS answer for the MISS's own question, found through `entry_miss_request_id` (ADR-032).
+  - *Blind:* both points' items shuffled into one sheet by the same seed, showing what Part A's sheet shows and nothing
+    that names the configuration, τ, the cache outcome or a verdict. Both passes are locked before anyone reads a judged
+    or corrected rate of the two test runs.
+  - *Number:* hand a′ = `k′ / n`, `k′` the hits marked `incorrect` whose entry's MISS is marked `correct`, with a Wilson
+    95 % interval. A point **holds δ by hand** when hand a′ ≤ 5 %, and is **certified at δ by hand** when the upper end
+    is ≤ 5 % (3 of 300 is 1.0 % [0.3, 2.9]; 12 of 300 is 4.0 % [2.3, 6.9], held, not certified).
+  - *Use:* Entry 11's reading of Headline B is unchanged: `headline_b.py` reads the corrected a′, as registered. The
+    hand audit is a second line beside it, the direct measurement of δ at these two points. If the two disagree on
+    whether a point holds δ, both are reported, the thesis names the hand result as the more direct one, and neither
+    the reading nor the selection is recomputed. If the hand audit says the chosen point fails δ, the thesis says so.
+- **Cost:** no machine time beyond the judging already planned; about 2 hours of labelling for Part A and 4–5 for Part B.
+- **Limits:** one labeller, the author, for both parts; Part B has no reference check; within `v2`, the floor's carry-over
+  across τ is still assumed, and the per-family numbers show it only roughly.
+- **Invalidates:** none — no sweep point exists. ADR-026's floor stays the floor of every `v1` run, and stays recorded.

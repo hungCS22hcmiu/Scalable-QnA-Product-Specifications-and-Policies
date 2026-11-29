@@ -9,8 +9,8 @@
 `judge.py` (711), `judge_references.py` (791), `label_ablation.py` (1,361), `noise_floor.py` (291), `raw_archive.py`
 (470), `make_figures.py` (460), `figures_clean_check.sh` (93), and the frozen files in `experiments/judge/`. Governing
 contracts: `interfaces.md` §H and §I, `metrics.md`. **The system view** is in
-[`Pipelines/Evaluation.md`](../../Pipelines/Evaluation.md) and
-[`Pipelines/Judge and noise floor.md`](../../Pipelines/Judge%20and%20noise%20floor.md); this doc says what each script
+[`Evaluation/Run pipeline.md`](../../Evaluation/Run%20pipeline.md) and
+[`Evaluation/Judge and noise floor.md`](../../Evaluation/Judge%20and%20noise%20floor.md); this doc says what each script
 does and refuses.
 
 ## 1. Purpose

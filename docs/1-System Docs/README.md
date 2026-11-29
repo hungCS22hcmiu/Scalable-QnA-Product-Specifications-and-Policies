@@ -104,10 +104,10 @@ real load and under source change. A null result is pre-registered and is still 
 | :--- | :--- | :--- |
 | **C1** | The reuse rule (similarity, namespace, support gate), computed in Go with no model on the hit path, and its **frontier** against configuration 3, with 3′ (similarity within the product) beside it. Includes a negative finding: containment cannot separate a paraphrase from a same-product trap (ADR-019) | [`Tier 2.md`](Tier%202.md), [`Tier 2 history.md`](Tier%202%20history.md) |
 | **C2** | Thread-safe, source-aware invalidation: the dependency map, blind purge of both tiers, the epoch guard | [`Cache_Invalidation/Invalidation.md`](Cache_Invalidation/Invalidation.md) |
-| **C3** | The evaluation protocol: one write-once record per request, answers stored by hash, runs declared incomplete rather than analysed, validation for choices and test for results, every figure from raw files | [`Pipelines/Evaluation.md`](Pipelines/Evaluation.md) |
+| **C3** | The evaluation protocol: one write-once record per request, answers stored by hash, runs declared incomplete rather than analysed, validation for choices and test for results, every figure from raw files | [`Evaluation/Run pipeline.md`](Evaluation/Run%20pipeline.md) |
 | **S1** Capacity | Measured load follows the model of §6; `h*` lies outside the reachable range of `h` | §6 below |
 | **S2** Stability | Past saturation: goodput falls at most 10 % below its peak, p99 stays within 2× its earlier value, memory stays green, the excess gets `503` | [`Admission Control.md`](Admission%20Control/Admission%20Control.md) |
-| **S3** Correctness | The gain holds at δ and under source change | [`Pipelines/Judge and noise floor.md`](Pipelines/Judge%20and%20noise%20floor.md) |
+| **S3** Correctness | The gain holds at δ and under source change | [`Evaluation/Judge and noise floor.md`](Evaluation/Judge%20and%20noise%20floor.md) |
 | **S4** Safety under mutation | Purges run under load without stalling the read path | [`Invalidation.md`](Cache_Invalidation/Invalidation.md) |
 
 The weighting is about **60 % systems, 25 % applied LLM, 15 % semantic caching**. The platform is the thesis:
@@ -201,9 +201,11 @@ A run is identified by `(config_id, mutation)` and its arms, never by `config_id
 
 ## 8. How a claim becomes a number
 
-The full path is in [`Pipelines/Evaluation.md`](Pipelines/Evaluation.md),
-[`Pipelines/Judge and noise floor.md`](Pipelines/Judge%20and%20noise%20floor.md) and
-[`Pipelines/Metrics explained.md`](Pipelines/Metrics%20explained.md). The rules that make it honest:
+Start with [`Evaluation/README.md`](Evaluation/README.md) (which number tests which claim) and
+[`Evaluation/Protocol timeline.md`](Evaluation/Protocol%20timeline.md) (what is fixed when). The full path is in
+[`Evaluation/Run pipeline.md`](Evaluation/Run%20pipeline.md),
+[`Evaluation/Judge and noise floor.md`](Evaluation/Judge%20and%20noise%20floor.md) and
+[`Evaluation/Metrics explained.md`](Evaluation/Metrics%20explained.md). The rules that make it honest:
 
 - **Choose on validation, report on test.** The workload is split by **seed-question cluster**, not by pair, so a
   paraphrase never sits on both sides (ADR-013). τ and the arm are chosen on validation; the chosen point runs
@@ -326,9 +328,10 @@ open beside the mechanism parts. Look up a term in `Redis-Data Structure.md` §1
 | 11 | [`Pipelines/RAG.md`](Pipelines/RAG.md) | Chunking, the index, retrieval and its product scoping | `4c1affe` |
 | 12 | [`Pipelines/LLM.md`](Pipelines/LLM.md) | The model, its prompt, one slot, the memory envelope | `4c1affe` |
 | 13 | [`Pipelines/Workload.md`](Pipelines/Workload.md) | The questions, the strata, the split by cluster | `7c36acb` (`v1` and `v2`) |
-| 14 | [`Pipelines/Evaluation.md`](Pipelines/Evaluation.md) | How a run becomes a number and a figure | `4c1affe` |
-| 15 | [`Pipelines/Judge and noise floor.md`](Pipelines/Judge%20and%20noise%20floor.md) | The judge, its references, its measured error, the correction and δ | `4c1affe` |
-| 16 | [`Pipelines/Metrics explained.md`](Pipelines/Metrics%20explained.md) | The 21 metrics in plain words, and how capacity is measured in Phase 7 | `4c1affe` |
+| 14 | [`Evaluation/README.md`](Evaluation/README.md) and [`Protocol timeline.md`](Evaluation/Protocol%20timeline.md) | Start of the measurement part: claim → number → runs → rule; the order of the protocol and a worked run | ADR-039 (30 Nov) |
+| 14a | [`Evaluation/Run pipeline.md`](Evaluation/Run%20pipeline.md) | How a run becomes a number and a figure | `4c1affe` |
+| 15 | [`Evaluation/Judge and noise floor.md`](Evaluation/Judge%20and%20noise%20floor.md) | The judge, its references, its measured error, the correction and δ; the `v2` floor and the hand audit | `4c1affe`; §6b ADR-039 |
+| 16 | [`Evaluation/Metrics explained.md`](Evaluation/Metrics%20explained.md) | The 21 metrics in plain words, and how capacity is measured in Phase 7 | `4c1affe` |
 | 17 | [`Codebase/`](Codebase/README.md) | One doc per package, to read beside the code | `4c1affe`; `httpapi`, `cmd-gateway`, `cache`, `reuse`, `telemetry`, `deps` and `data-build` `7c36acb` |
 | — | `docs/learning/defence-qa.md` | Likely examiner questions with short answers. **Private:** gitignored, so it is not linked here | written 14 Nov; update as results arrive |
 

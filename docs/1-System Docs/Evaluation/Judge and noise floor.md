@@ -5,15 +5,19 @@
 > tài liệu gốc (gold). Nhưng judge cũng sai: so với nhãn của tác giả trên 79 hit, nó gọi nhầm câu đúng là sai 7/52
 > lần (**false alarm**) và bỏ sót câu sai 7/27 lần (**miss**). Vì vậy tỷ lệ false hit đo được được **hiệu chỉnh**
 > (Rogan–Gladen) để trừ lỗi của judge. Ngân sách δ = 5 % đã chốt; một điểm **"holds δ"** khi tỷ lệ đã hiệu chỉnh
-> ≤ 5 %. Luận văn không bao giờ nói "certified", vì khoảng tin cậy của judge quá rộng.
+> ≤ 5 %. Judge không bao giờ "certified" được, vì khoảng tin cậy quá rộng.
+> **Từ 30/11 (ADR-039, §6b):** floor được đo lại trên `v2` (150 hit, 30 mỗi họ config) và thay floor `v1` cho mọi
+> điểm `v2`; hai điểm headline trên test được tác giả **tự gán nhãn** 300 hit mỗi điểm, nên ở hai điểm đó luận văn
+> có thể nói "certified by hand".
 
 **For:** anyone who must explain how a false-hit rate is produced and why it can be believed. **Describes:** the
 judge harness and the noise floor as built in Phase 5 (closed 2026-11-12), at commit `4c1affe`, `decisions.md` up to
-ADR-031, `metrics.md` `counting-v1`; the headline-metric paragraph of §4 was brought up to ADR-032 on 26 Nov 2026. **About the numbers:** every number here is from the validation split and is
-`citable: no`.
+ADR-031, `metrics.md` `counting-v1`; the headline-metric paragraph of §4 was brought up to ADR-032 on 26 Nov 2026, and
+§2, §6b and §8 to ADR-038 and ADR-039 on 30 Nov 2026. **About the numbers:** every number here is from the validation
+split and is `citable: no`.
 
-**Read first:** [`Evaluation.md`](Evaluation.md) for where the judge sits in a run's path. This file is the inside of
-its step ⑦.
+**Read first:** [`README.md`](README.md) for the whole protocol, and [`Run pipeline.md`](Run%20pipeline.md) for where
+the judge sits in a run's path. This file is the inside of that path's step ⑦.
 
 ---
 
@@ -48,7 +52,10 @@ flowchart LR
   served generator (`qwen3.5:2b`) wrote 5 wrong references in 30 read by the author (17 %), which is above δ by itself,
   so false hits could not be told apart from reference errors. The 4B writer wrote 2 wrong of the same 30.
 - **The writer keeps the old one-part prompt** (`experiments/judge/reference-prompt-v1.txt`). When the served prompt
-  changed (ADR-029, 13 Nov), the references did not, so the judge's yardstick stayed the same.
+  changed (ADR-029, 13 Nov; ADR-038, 29 Nov), the references did not, so the judge's yardstick stayed the same. Since
+  ADR-038 a served answer often states two cases ("new 30 days; renewed 90 days") where the reference states one; the
+  rubric counts "more details" as fine if nothing differs, and whether the judge applies that to two-case answers is
+  what the `v2` floor (§6b) measures.
 - **One reference per distinct `(question, product_id)`**, generated once and stored (`make judge-references
   SPLIT=validation`). Its set has a hash, recorded in `preregistration.md` (Entry 4) before the first verdict.
 - **A gold audit runs first** (`make judge-gold-check`): every document exists, each stratum has the right kind of
@@ -152,11 +159,43 @@ below 5 %.
 **Two rules for δ:**
 - A point **holds δ** when its corrected rate is ≤ 0.05.
 - A point is **certified at δ** only when the upper end of its corrected interval is ≤ 0.05. With this floor no point
-  can be certified, so the thesis says "holds δ" and **never** "certified".
+  can be certified through the judge, so a judged point is said to "hold δ" and **never** "certified". Only the hand
+  audit (§6b) can certify, and only at its two points.
 
 **Two edge cases.** If the judged interval lies wholly below FA's lower end, or wholly above `1 − MI_lo`, the data
 contradict the floor: the result is `consistent: false`, with no corrected rate. If `1 − MI − FA` is not positive at
 some corner, the correction is refused.
+
+**What the exploratory runs show** (`citable: no`, configuration 4, τ 0.85, old prompt): a′ judged 12.2–17.7 %,
+corrected 6.0–13.3 %, every corrected interval from 0 % to between 33 % and 52 %. The correction moves a′ down by about
+4–6 points; the width is the floor's small denominators (52 and 27).
+
+## 6b. The `v2` floor and the hand audit (ADR-039, 30 Nov 2026)
+
+Two problems are left after §6: the floor was measured on `v1` and the old prompt, and its interval is too wide to say
+whether a point is below 5 %. ADR-039 answers each with labels. It changes nothing else: δ, the judge, the references,
+the correction method and a′ are as before.
+
+| | Part A — the `v2` floor | Part B — the hand audit |
+| :--- | :--- | :--- |
+| **Answers** | Does the judge's error carry over to `v2` and the new prompt? | Is a headline point really below 5 %? |
+| **When** | after the 52 validation cells, before the selection | after the test runs, before Headline B is read |
+| **Sample** | 150 hits, 30 from each family (3, 3′, the three arms of 4), seed 39 | 300 hits of each of two test points: 4's chosen arm and 3's; seed 39 |
+| **Labels** | Entry 5's blind sheet, then the reference check | pass 1: each hit's answer; pass 2: for each wrong hit, its entry's MISS |
+| **Gives** | new FA and MI; they replace the `v1` floor for every `v2` point, with no condition | hand a′ = k′ / n with a Wilson interval: "holds δ by hand", "certified by hand" |
+| **Cost** | about 2 hours | about 4–5 hours |
+
+- **No condition, on purpose.** Part A does not say "keep the old floor if the new one is close". A rule that picks
+  the floor by how the data came out would be a choice made after the fact. The `v1` floor is printed beside it once,
+  as a check.
+- **Why hand labels can certify and the judge cannot.** A direct sample has no false alarm of 13.5 % under it. With
+  300 labels, 3 cache-added errors give 1.0 % [0.3, 2.9], which is certified; 12 give 4.0 % [2.3, 6.9], which only
+  holds.
+- **Blind.** The two points' items are shuffled into one sheet; nothing shows the configuration, τ, the cache outcome
+  or a verdict. Both passes are locked before anyone reads a judged rate of the two test runs.
+- **How it is reported.** Entry 11's reading of Headline B still reads the corrected a′. The hand audit is a second
+  line beside it. If the two disagree, both are reported, and the hand result is named as the more direct one. Nothing
+  is re-selected.
 
 ## 7. Wilson intervals, once
 
@@ -168,9 +207,11 @@ sample, not the spread of repeated runs.
 
 ## 8. Limits, stated
 
-- **The floor was measured at one point:** configuration 4, gate on, τ 0.85, validation, on answers from the old prompt
-  and the old POLICY namespace. The correction assumes the same FA and MI everywhere. This is an assumption (Entry 7).
-- **One labeller**, the author (Entry 6).
+- **The `v1` floor was measured at one point:** configuration 4, gate on, τ 0.85, validation, on answers from the old
+  prompt and the old POLICY namespace. ADR-039 replaces it for `v2` with a floor drawn across five families (§6b);
+  inside `v2`, that the floor holds across τ is still assumed.
+- **One labeller**, the author, for the ablation, the `v2` floor and the hand audit (Entry 6, ADR-039). The hand audit
+  has no reference check.
 - **The judge's errors may be correlated between a hit and its entry** (same answer, near-same question). Item 6.1's
   design names this as an open risk for the cache-added metric.
 - **No reference exists yet for `mutation: on`**, so the staleness rate of RQ3 is not judged yet (item 6.5).
@@ -185,12 +226,14 @@ sample, not the spread of repeated runs.
 | judge hand-made pairs | `make judge-sanity FILE=…` | nothing; exit 1 when a verdict differs |
 | ablation | `make ablation-draw`, `-sheet`, `-lock`, `-score` | `results/{run}/ablation/*` (tracked, no text) |
 | noise floor | `make ablation-floor RUN_ID=…` | `ablation/floor.json` (tracked) |
+| `v2` floor (ADR-039 A; planned, item 6.2 Phase 11) | `make floor-v2-draw`, `-sheet`, `-lock`, `-refsheet`, `-score` | item 6.2's `evidence/floor-v2.json` (tracked, no text) |
+| hand audit (ADR-039 B; planned) | `make audit-draw`, `-sheet`, `-lock`, `-sheet2`, `-lock2`, `-score` | item 6.2's `evidence/hand-audit.txt` |
 
 The scripts are explained in [`Codebase/experiments/runs-and-judge.md`](../Codebase/experiments/runs-and-judge.md).
 
 ## 10. Sources
 
-ADR-022, ADR-023, ADR-026 in `docs/decisions.md`; Entries 1–7 of `docs/preregistration.md`; `docs/contracts/metrics.md`
+ADR-022, ADR-023, ADR-026, ADR-038, ADR-039 in `docs/decisions.md`; Entries 1–7 of `docs/preregistration.md`; `docs/contracts/metrics.md`
 (R5, R7, R8, M08, M20, M21); `docs/contracts/interfaces.md` §I; `experiments/scripts/judge.py`,
 `judge_references.py`, `label_ablation.py`, `noise_floor.py`; the trails `docs/work/2026-11-11-labelling-ablation/`
 and `docs/work/2026-11-12-delta-noise-floor/`.

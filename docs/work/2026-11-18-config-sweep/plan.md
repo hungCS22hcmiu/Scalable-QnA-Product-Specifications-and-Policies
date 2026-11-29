@@ -169,11 +169,14 @@ step's Result.
   the sha256 of `cells-v2-validation.json`, `sweep.py` and `run_manifest.py`; the cost estimate of §2 (not frozen); the
   `select-point` workload fix; that a run enters the selection or Headline B only through `make sweep-status`; the
   MIXED description of §3 D2 (its data, the three things printed at each τ, on minus off in points, validation only,
-  decides nothing), with the sha256 of `headline_b.py`, which prints it. It cites Entries 10, 11 and 20, ADR-016, and
-  any entry item 7.0 adds, and edits none. Counts and hashes only.
+  decides nothing), with the sha256 of `headline_b.py`, which prints it; ADR-039's two parts as §3 D3 builds them (Part
+  A's frame, 150 = 5 × 30, the unconditional rule and its stop; Part B's two points, 300 a point, the two passes, the
+  blind shuffle, the two words; seed 39), with the sha256 of `label_ablation.py`; and that the served prompt is ADR-038's
+  (`dd51a127…`). It cites Entries 5, 10, 11 and 20, ADR-016, ADR-038 and ADR-039, and edits none. Counts and hashes only.
+  Runs after Phase 11.
   - Files: `docs/preregistration.md`
-  - Run: `shasum -a 256 experiments/sweep/cells-v2-validation.json experiments/scripts/sweep.py experiments/scripts/run_manifest.py experiments/scripts/headline_b.py`
-  - Pass: the four hashes appear in that entry exactly
+  - Run: `shasum -a 256 experiments/sweep/cells-v2-validation.json experiments/scripts/sweep.py experiments/scripts/run_manifest.py experiments/scripts/headline_b.py experiments/scripts/label_ablation.py`
+  - Pass: the five hashes appear in that entry exactly
   - Result:
 - [ ] 3.7 `make verify`.
   - Run: `make verify`
@@ -214,9 +217,9 @@ step's Result.
 
 ## Phase 6 — The choice, fixed before test
 
-- [ ] 6.1 The selection.
-  - Run: `make select-point RUNS="$(make -s sweep-status IDS=1)" > docs/work/2026-11-18-config-sweep/evidence/select-point.txt`
-  - Pass: exits 0; the file has the H1 verdict, both rows, and no `refused:` line
+- [ ] 6.1 The selection. Runs after Phase 12.
+  - Run: `F=docs/work/2026-11-18-config-sweep/evidence/floor-v2.json; O=docs/work/2026-11-18-config-sweep/evidence/select-point.txt; shasum -a 256 $F > $O && make -s select-point FLOOR=$F RUNS="$(make -s sweep-status IDS=1)" >> $O`
+  - Pass: exits 0; the first line is `floor-v2.json`'s sha256; the file has the H1 verdict, both rows, and no `refused:` line
   - citable: no (validation)
   - Result:
 - [ ] 6.2 The test plan.
@@ -251,9 +254,9 @@ step's Result.
 
 ## Phase 8 — Headline B
 
-- [ ] 8.1 The reading.
-  - Run: `make headline-b > docs/work/2026-11-18-config-sweep/evidence/headline-b.txt`
-  - Pass: exits 0; the file has every configuration, both readings at δ 0.05 and at 0.035, and the slices
+- [ ] 8.1 The reading. Runs after Phase 13.
+  - Run: `F=docs/work/2026-11-18-config-sweep/evidence/floor-v2.json; O=docs/work/2026-11-18-config-sweep/evidence/headline-b.txt; shasum -a 256 $F > $O && make -s headline-b FLOOR=$F >> $O`
+  - Pass: exits 0; the first line is `floor-v2.json`'s sha256; the file has every configuration, both readings at δ 0.05 and at 0.035, and the slices
   - citable: yes (test)
   - Result:
 
@@ -301,7 +304,18 @@ step's Result.
   - Result:
 - [ ] 9.10 Condition 10.
   - Run: `make headline-b` and `DATASET_VERSION=v1 pytest experiments/tests/test_headline_b.py experiments/tests/test_headline_b_mixed.py -v`
-  - Pass: exits 0 and equals `evidence/headline-b.txt`, which ends with the MIXED description; all pass
+  - Pass: exits 0 and equals `evidence/headline-b.txt` after its first line, which ends with the MIXED description; all pass
+  - Result:
+- [ ] 9.11 Condition 11.
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_label_floor_v2.py -v`; `shasum -a 256` of `evidence/floor-v2.json`
+    against the first line of `select-point.txt` and `headline-b.txt`; its `written_at` against the last validation
+    run's end and `select-point.txt`'s time
+  - Pass: all pass; both lines equal; written after the sweep and before the selection
+  - Result:
+- [ ] 9.12 Condition 12.
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_label_audit.py -v`; read `evidence/hand-audit.txt`; its two
+    lock times against `headline-b.txt`'s time
+  - Pass: all pass; both points with `n`, `k′`, hand a′, interval and word; both locks earlier
   - Result:
 
 ## Phase 10 — The MIXED description (added at build, 2026-11-29; runs before 3.3's commit)
@@ -327,3 +341,81 @@ step's Result.
   - Run: `make lint && make test`
   - Pass: no FAIL; SKIPPED targets named
   - Result: make lint && make test exit 0: no FAIL, nothing SKIPPED; experiments 1905 passed (1894 + 11 new); ruff via ~/Library/Python/3.13/bin.
+
+## Phase 11 — ADR-039's code (added at build, 2026-11-30; runs before 3.6, so its hash enters the entry)
+
+- [ ] 11.1 Part A in `label_ablation.py`, as §3 D3: `floor-draw` (the 52 runs of `sweep-status IDS=1`, one row per
+  verdict key, 30 a family by `random.Random(39)` over sorted keys, refusal below 30, `identical` on a second draw),
+  `floor-sheet`, `floor-lock`, `floor-refsheet` (the existing sheet, lock and refsheet code, items in key order) and
+  `floor-score` (`evidence/floor-v2.json`: `hits`, `correction`, `v1_check`, `by_family`; counts and hashes only).
+  Existing subcommands unchanged.
+  - Files: `experiments/scripts/label_ablation.py`
+  - Run: `python3 experiments/scripts/label_ablation.py --help`
+  - Pass: lists the five new subcommands and the old ones
+  - Result:
+- [ ] 11.2 Part B in `label_ablation.py`: `audit-draw` (two test runs, 300 a run or all, one shuffle by seed 39),
+  `audit-sheet`, `audit-lock`, `audit-sheet2` (each `incorrect` item's entry MISS through `entry_miss_request_id`),
+  `audit-lock2`, `audit-score` (`evidence/hand-audit.json` and `.txt`: `n`, `k′`, hand a′, Wilson 95 %, `holds`,
+  `certified`, lock times).
+  - Files: `experiments/scripts/label_ablation.py`
+  - Run: `python3 experiments/scripts/label_ablation.py --help`
+  - Pass: lists the six new subcommands
+  - Result:
+- [ ] 11.3 Makefile: the eleven targets of §3 D3, writing sheets under the trail's `evidence/private/` (gitignored); and
+  `FLOOR=` passed as `--floor` by `point-metrics`, `select-point` and `headline-b` (unset: the scripts' default, as
+  today).
+  - Files: `Makefile`
+  - Run: `make help | grep -E 'floor-v2|audit-'` and `make -n select-point FLOOR=x RUNS=y`
+  - Pass: eleven targets; the dry run shows `--floor x`
+  - Result:
+- [ ] 11.4 Tests on hand-made runs: `test_label_floor_v2.py` (the draw: 30 a family, the refusal, re-draw identical;
+  every sheet line from the allowed fields; the score against counts worked by hand; `v1_check`) and
+  `test_label_audit.py` (300 or all; the shuffle hides the run; pass 2 with a rewritten `entry_id`; Wilson against
+  3/300 and 12/300 from ADR-039; `holds` and `certified`). No existing test is edited.
+  - Files: `experiments/tests/test_label_floor_v2.py`, `experiments/tests/test_label_audit.py`
+  - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_label_floor_v2.py experiments/tests/test_label_audit.py experiments/tests/test_label_ablation.py -q`
+  - Pass: all pass; `test_label_ablation.py` unedited
+  - Result:
+- [ ] 11.5 Everything together.
+  - Run: `make lint && make test`
+  - Pass: no FAIL; SKIPPED targets named
+  - Result:
+
+## Phase 12 — Part A, the `v2` floor (the author labels; runs after 5.2, before 6.1)
+
+- [ ] 12.1 The draw, twice.
+  - Run: `make floor-v2-draw RUNS="$(make -s sweep-status IDS=1)"` twice
+  - Pass: 150 items, 30 a family; the second prints `identical`
+  - Result:
+- [ ] 12.2 The blind sheet. **STOP** while the author labels it.
+  - Run: `make floor-v2-sheet`
+  - Pass: the sheet exists under `evidence/private/floor-v2/`
+  - Result:
+- [ ] 12.3 Lock, then the reference sheet. **STOP** while the author marks it.
+  - Run: `make floor-v2-lock`
+  - Pass: labels locked; the second sheet exists
+  - Result:
+- [ ] 12.4 The score.
+  - Run: `make floor-v2-score`
+  - Pass: `evidence/floor-v2.json` exists; the correction is not refused and `consistent` (otherwise **STOP** for the
+    author, ADR-039); its numbers written here, `citable: yes`
+  - Result:
+
+## Phase 13 — Part B, the hand audit (the author labels; runs after 7.2, before 8.1)
+
+- [ ] 13.1 The draw, from the test runs of configuration 4's chosen point and configuration 3's.
+  - Run: `make audit-draw RUNS="<test run of 4> <test run of 3>"`, the ids read from `cells-v2-test.json`'s roles
+  - Pass: 600 items or every hit, shuffled; nobody has opened either run's point file
+  - Result:
+- [ ] 13.2 Pass 1. **STOP** while the author labels it.
+  - Run: `make audit-sheet`
+  - Pass: the sheet exists
+  - Result:
+- [ ] 13.3 Lock pass 1, then pass 2. **STOP** while the author labels it.
+  - Run: `make audit-lock && make audit-sheet2`
+  - Pass: pass 1 locked; the second sheet lists each `incorrect` item's entry MISS
+  - Result:
+- [ ] 13.4 Lock pass 2, and score.
+  - Run: `make audit-lock2 && make audit-score`
+  - Pass: `evidence/hand-audit.txt` has both points with `n`, `k′`, hand a′, interval and word; `citable: yes`
+  - Result:

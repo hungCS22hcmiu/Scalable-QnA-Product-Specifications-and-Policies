@@ -8,6 +8,8 @@ Changed at build (2026-11-29, found by the executor; no done condition changes):
 `write --require-pressure`, which `make run-manifest` always passes; configuration 1 matches its cell with `cache_writes`
 off; `check_test_run` dates a test run from `pressure.first_at`; cell ids are `<config>-<gate>-<mixed>-<τ>`, and `1`, `2`.
 At the author's request (2026-11-29): §3 D2, a descriptive reading of MIXED that decides nothing; condition 10 gains it.
+At the author's decision (2026-11-30, ADR-039): §3 D3, a `v2` floor and a hand audit of the two headline points;
+conditions 6 and 10 read the `v2` floor; new conditions 11 and 12; §2 names the floor and the prompt of ADR-038.
 Super-plan item: 6.2 — Five configurations at `mutation: off`, configuration 4 as three arms
 
 ## 1. Spec
@@ -63,13 +65,22 @@ Three pieces of code are needed first, because 52 runs of about 70 minutes each 
     and the 3.5 % row beside. `headline_b.py` has a pytest for each reading (beats, coincident, holds where the other
     cannot, null, and the two cases Entry 11 does not name, §3), and its output is saved in `evidence/`. The output
     ends with the MIXED description (§3 D2), and a pytest shows the arms paired by τ.
+11. **The `v2` floor (ADR-039 Part A).** `evidence/floor-v2.json` holds 150 locked labels' counts, 30 a family, in
+    `floor.json`'s shape, with the `v1` floor's check and each family's rates. It was written after condition 5 and
+    before condition 6: `select-point.txt` and `headline-b.txt` each begin with the sha256 of the floor they read, and
+    it equals `floor-v2.json`'s. Tests show the stratified draw, the blind sheet and the score.
+12. **The hand audit (ADR-039 Part B).** `evidence/hand-audit.txt` gives, for configuration 4's chosen point and
+    configuration 3's, `n` (300 or every hit), `k′`, hand a′ with its Wilson interval, and "holds" or "certified". Both
+    passes were locked before `headline-b.txt` was written (lock time against file time). Tests show the draw, the
+    shuffle that hides the point, pass 2 found through `entry_miss_request_id`, and the score.
 
 **Out of scope.**
 
 - The static-cache arm and the B-within against B-cross split (6.3), RQ2a (6.4), `mutation: on` and the TTL curve
   (6.5), latency and load (Phase 7), and figures for the report.
 - Any change to the τ grid, the cells, the objective, the H1 rule, δ, the judge, the references or a configuration's
-  path. A finding that seems to need one stops the task and goes to the author.
+  path. A finding that seems to need one stops the task and goes to the author. (ADR-039 is the author's answer to
+  one: it changes the floor, not the judge.)
 
 ## 2. Impact
 
@@ -93,6 +104,9 @@ Three pieces of code are needed first, because 52 runs of about 70 minutes each 
 - **What "admissible" means grows by one rule (green pressure).** `select_point.py` reads `admissible` and is not
   edited, so its eligibility tightens with no code change. This is recorded in a dated entry before the first cell
   (condition 4), because it changes which runs a pinned rule can see.
+- **The noise floor (ADR-039).** Every `v2` point reads the `v2` floor of condition 11, not ADR-026's `v1` floor, which
+  stays the floor of `v1` runs. `point_metrics.py`, `select_point.py` and `headline_b.py` take it through `--floor`
+  and are not edited. The served prompt is ADR-038's (`dd51a127…`), changed before any cell.
 - **Runs invalidated: none.** None of the seven earlier runs is a sweep point: six are on `v1`, and the `v2` one ends
   in `-explore`. Their manifests stay as written: a manifest without samples is version 1 and reads as it always did.
 - **The cost estimate is not frozen and is out of date.** Entry 10 says about 35 minutes a run and 30 hours. That came
@@ -287,6 +301,45 @@ entry, before any cell. **It decides nothing:** H1, the objective and the readin
 - **Its silent failure:** an arm at one τ paired with the other arm at another τ, which gives a plausible difference.
   The arms are paired by `cache.tau_run`; a τ with one arm missing prints "missing" and is not paired.
 
+### D3. The `v2` floor and the hand audit (added 2026-11-30, ADR-039)
+
+ADR-039 holds the rules; this section says how they are built. Both parts reuse `label_ablation.py`'s sheet format,
+rubric, lock and reference check (Entry 5), so the labels mean what item 5.2's meant.
+
+- **Part A, `floor-v2` subcommands of `label_ablation.py`.**
+  - `floor-draw --runs <52 ids> --seed 39 -> sample.jsonl`: the frame is every judged hit of the runs, one row per
+    verdict key; each row carries its family (`config_label` and arms); 30 a family by `random.Random(39).sample` over
+    the family's keys sorted. Refuses unless the runs are exactly `sweep-status IDS=1`'s 52 and a family has ≥ 30 keys.
+    A second draw prints `identical`.
+  - `floor-sheet`, `floor-lock`, `floor-refsheet`: as `sheet`, `lock`, `write_refsheet`, under the trail's
+    `evidence/private/floor-v2/`, with the items in key order (a family is not visible from the order).
+  - `floor-score -> evidence/floor-v2.json`: `hits` (false alarm, miss, disagreement, as ADR-026), `correction`,
+    `v1_check` (each `v2` rate, the `v1` interval, inside or not), `by_family`. Counts and hashes only, so it is tracked.
+- **Part B, `audit` subcommands of `label_ablation.py`.**
+  - `audit-draw --runs <test id of 4> <test id of 3> --seed 39`: 300 hit keys a run (all if fewer), then one shuffle
+    of both lists together by the same seed. The point of each item is kept only in the locked sample file.
+  - `audit-sheet`, `audit-lock` (pass 1); `audit-sheet2` for each item marked `incorrect`, its entry's MISS through the
+    judge record's `entry_miss_request_id`, then `audit-lock2` (pass 2).
+  - `audit-score -> evidence/hand-audit.json` and `.txt`: per point `n`, `k′`, hand a′, Wilson 95 %, `holds`,
+    `certified`, and the lock times.
+- **Makefile.** `floor-v2-draw|sheet|lock|refsheet|score` and `audit-draw|sheet|lock|sheet2|lock2|score`; `FLOOR=` passed
+  as `--floor` by `point-metrics`, `select-point` and `headline-b`. Plan steps 6.1 and 8.1 write the floor's sha256 as
+  the first line of their output file.
+- **Order.** Code and tests before the green-rule entry, whose hashes include `label_ablation.py`. Part A between
+  conditions 5 and 6. Part B after the test runs, before `make headline-b`; until both passes are locked, nobody
+  reads a test run's point file.
+
+Its silent failures (numbered after the list below):
+
+12. **The selection reads the `v1` floor**, because `FLOOR=` was left out: a plausible, wrong choice. The sha line at
+    the head of `select-point.txt` and `headline-b.txt` must equal `floor-v2.json`'s (condition 11).
+13. **The sheet leaks the point or a verdict** (a field, or items grouped by run), and labels lean. A test reads every
+    sheet line against the allowed fields, and the shuffle is tested.
+14. **Pass 2 finds the wrong MISS** through `entry_id`, which a later MISS can rewrite. It uses
+    `entry_miss_request_id`, as the judge does; a test has a rewritten `entry_id`.
+15. **A family is thin** and the draw takes what is there: the floor then speaks for fewer configurations. The draw
+    refuses below 30.
+
 ### Commands
 
 `SPLIT` defaults to `validation`, and `CELLS` to `experiments/sweep/cells-v2-<split>.json`. Logs and point files go to
@@ -359,3 +412,5 @@ Loud ones: the gateway does not answer in 180 s; `replay` exits non-zero; the ju
 | 8 | `make sweep-status SPLIT=test CELLS=experiments/sweep/cells-v2-test.json` exits 0 |
 | 9 | no `refused:` line in `evidence/select-point.txt`; `test_headline_b.py`: a plan with one τ changed is refused |
 | 10 | `make headline-b` → `evidence/headline-b.txt`; `test_headline_b.py`: one case per row of the reading table, and the slice reading; `test_headline_b_mixed.py`: the D2 description, paired by τ |
+| 11 | `test_label_floor_v2.py`: draw (30 a family, refusal below 30, identical on re-draw), sheet fields, score against hand counts; `evidence/floor-v2.json`; the sha lines of `select-point.txt` and `headline-b.txt` |
+| 12 | `test_label_audit.py`: draw (300 or all), the shuffle, pass 2 through `entry_miss_request_id`, Wilson and the two words; `evidence/hand-audit.txt`; its lock times against `headline-b.txt`'s time |

@@ -30,7 +30,7 @@ Every metric in `metrics.md` has the same six parts. Read them in this order:
 **Eight shared rules** (`metrics.md` R1–R8), in plain words:
 
 1. **One run is one cell, never pooled.** A run is one configuration with its arms. Only an admissible run counts
-   ([`Evaluation.md`](Evaluation.md) ⑥).
+   ([`Run pipeline.md`](Run%20pipeline.md) ⑥).
 2. **Choose on validation, report on test.** A rate whose threshold was chosen on the split it reports is not a result.
 3. **The served decision is what counts.** Containment (θ) is a logged counterfactual; no metric explains a served
    outcome by it.
@@ -247,7 +247,7 @@ The exact rules are in `docs/preregistration.md` Entries 9–14 and 18; the stor
 ## 7. Sources
 
 `docs/contracts/metrics.md` (M01–M22, R1–R8); `docs/super-plan.md` Phases 6–7 (items 6.0–6.5, 7.0–7.5) and "Measuring
-without a second machine"; ADR-001, ADR-003, ADR-026; [`Evaluation.md`](Evaluation.md),
+without a second machine"; ADR-001, ADR-003, ADR-026; [`Run pipeline.md`](Run%20pipeline.md),
 [`Judge and noise floor.md`](Judge%20and%20noise%20floor.md),
 [`Admission Control.md`](../Admission%20Control/Admission%20Control.md),
 [`Codebase/experiments/envelope-and-load.md`](../Codebase/experiments/envelope-and-load.md).
