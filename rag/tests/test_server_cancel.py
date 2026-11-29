@@ -40,7 +40,8 @@ _FULL_TEXT = "the full fake answer"
 # The served prompt now has a system text and a new user template. The two pins it replaces
 # (3e224f45..., c4f5162b...) belong to the reference writer's own file,
 # experiments/judge/reference-prompt-v1.txt, and are pinned there.
-_SERVED_PROMPT_SHA256 = "7a6acf979a041a7683e67a8453de1316636410998d2c225ef12f7b2179fe3929"
+# Updated for ADR-038 on 29 Nov 2026, approved by the author (was 7a6acf97...).
+_SERVED_PROMPT_SHA256 = "dd51a127e3c4b892b3e64784d9cadb59a46b7d6de7aea4a9eaba6cda748f456f"
 _PROMPT_SHA256 = "42acfc09a6bb9486e42f4f442cbcfe9cf4b0d8c0298ae6197c23f76dc8d2176d"
 
 

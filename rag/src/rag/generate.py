@@ -68,12 +68,20 @@ _SYSTEM_PROMPT = "\n".join(
         "- Never mention the facts, the context, a document, or where the information comes from.",
         "- Do not greet the shopper. Do not repeat the product's name.",
         "- Use the exact numbers and terms from the facts.",
+        "- If the facts give different answers for different cases"
+        " (for example new or renewed, opened or unopened), state each case briefly.",
         "- If the facts do not answer the question, reply with exactly: NO_ANSWER",
         "",
         "Example",
         "Facts: Unopened items can be returned within 30 days of delivery for a full refund.",
         "Question: I never opened the box. Can I still send it back?",
         "Answer: Yes. Unopened items can be returned within 30 days of delivery for a full refund.",
+        "",
+        "Example",
+        "Facts: New items can be returned within 15 days."
+        " Renewed items can be returned within 60 days.",
+        "Question: How long do I have to return it?",
+        "Answer: New items within 15 days; renewed items within 60 days.",
     ]
 )
 
@@ -88,14 +96,50 @@ FALLBACK_ANSWER = (
 _NO_ANSWER_RE = re.compile(r"\bno[ _]?answer\b", re.IGNORECASE)
 
 
-def finalize(text: str) -> tuple[str, bool]:
-    """Fail-closed: if the output holds the sentinel anywhere, return the fixed sentence and True.
+# A refusal in the model's own words ("the facts do not mention ...", "this is not provided"). It is
+# a no-answer like the sentinel: served as the fixed sentence and never cached, because a cached
+# "not mentioned" would be reused for a later paraphrase that the facts DO answer (ADR-038). Wide
+# on purpose: a real answer caught by it costs one fallback sentence; a missed refusal costs a
+# cache entry.
+_SELF_REFUSAL_RE = re.compile(
+    r"\b(?:facts?|description|information|details?|product|context|text|listing)\b[^.!?;\n]{0,40}"
+    r"\b(?:do|does|did)\s+not\s+(?:\w+ly\s+)?"
+    r"(?:mention|state|specify|say|provide|include|contain|list|indicate|describe)\b"
+    r"|\b(?:is|are|was|were)\s+not\s+(?:provided|mentioned|stated|specified|given|listed)\b"
+    r"|\bnot\s+(?:explicitly\s+)?(?:mentioned|stated|specified)\b"
+    r"|\bno\s+(?:information|details?|mention)\b"
+    r"|\bnothing\s+(?:explicitly\s+)?(?:states?|mentions?|says)\b",
+    re.IGNORECASE,
+)
 
-    The sentinel must never reach a customer, so a match anywhere counts, in any case.
+
+def _refuses(clause: str) -> bool:
+    return bool(_NO_ANSWER_RE.search(clause) or _SELF_REFUSAL_RE.search(clause))
+
+
+# A sentence or clause boundary: after . ! ? ; or a line break.
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
+_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+# What is left after the sentinel's clauses are dropped must say something, not be a stray word.
+_MIN_WORDS_LEFT = 3
+
+
+def finalize(text: str) -> tuple[str, bool]:
+    """The sentinel never reaches a customer, and a real answer is not thrown away for it (ADR-038).
+
+    No refusal: the text is returned unchanged. Otherwise every clause that refuses (the sentinel,
+    or a refusal in the model's own words) is dropped. If real content is left (an answer that
+    covered the cases the facts give, then hedged), that content is the answer. If nothing real is
+    left, the facts did not hold the answer: return the fixed sentence and True, and the gateway
+    caches nothing.
     """
-    if _NO_ANSWER_RE.search(text):
-        return FALLBACK_ANSWER, True
-    return text, False
+    if not _refuses(text):
+        return text, False
+    kept = [c.strip() for c in _CLAUSE_SPLIT_RE.split(text) if c.strip() and not _refuses(c)]
+    rest = " ".join(kept).strip()
+    if len(_WORD_RE.findall(rest)) >= _MIN_WORDS_LEFT:
+        return rest, False
+    return FALLBACK_ANSWER, True
 
 
 def prompt_sha256() -> str:

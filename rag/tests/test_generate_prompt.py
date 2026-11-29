@@ -13,7 +13,8 @@ import pytest
 from rag import generate
 
 # The served prompt, pinned. Changing either part changes this, and that needs an ADR.
-SERVED_PROMPT_SHA256 = "7a6acf979a041a7683e67a8453de1316636410998d2c225ef12f7b2179fe3929"
+# Updated for ADR-038 on 29 Nov 2026, approved by the author (was 7a6acf97...).
+SERVED_PROMPT_SHA256 = "dd51a127e3c4b892b3e64784d9cadb59a46b7d6de7aea4a9eaba6cda748f456f"
 OLD_PROMPT_SHA256 = "3e224f4500a18dc065ab6e24c46e25302ac275f8e145085bfb211bcf65ba67dd"
 
 FALLBACK = (

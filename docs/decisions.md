@@ -77,6 +77,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-035 | `v2` is the study corpus: nine departments, 25 policy documents, 2,759 queries, frozen with three floors missed and accepted | decided (the author, by approving the design of the trail `docs/work/2026-11-15-corpus-v2/`, 2026-11-15, and at two points in the build, 2026-11-15 and 2026-11-16; written for the author's review; `interfaces.md` v0.38) | no run becomes wrong; no `v2` result may pool with or reuse a `v1` run; the six `v1` runs stay valid as `v1` evidence, all `citable: no` |
 | ADR-036 | `CONFIG_ID` chooses the served path: six values, the arms of 1 to 3, invalidation in 5 only, two record keys, one write switch | decided (the author, by approving the design of the trail `docs/work/2026-11-17-config-selection/`, 2026-11-18; built in the same trail, `interfaces.md` v0.39) | none — no run selected a path; the seven runs labelled 4 read as `search_scope: namespace`, `cache_writes: on` |
 | ADR-037 | The gateway embeds each question once and passes the vector to retrieval | decided (the author, by approving the design of the trail `docs/work/2026-11-29-embed-once/`, 2026-11-29; built in the same trail, `interfaces.md` v0.41) | none — no run_id; hits, misses, causes and false hits of the seven runs stand; their `t_embed_ms`, `t_overlap_ms` and `t_total_ms` do not pool with any later run |
+| ADR-038 | The generator states each case the facts give, and a refusal is kept apart from a real answer | decided (the author, in chat, 2026-11-29; a quick fix outside the task flow, at the author's request) | none — no run_id is a headline run; the seven exploratory runs in experiments/results/ used the old prompt (7a6acf97…), so their generated answers do not pool with any run after this change |
 
 ---
 
@@ -2928,3 +2929,29 @@ the path, and the choices below are fixed. They build ADR-019, ADR-033 and ADR-0
   `texts` and scores as the text path (largest score difference 0), and a crossed case follows the vector.
 - **Invalidates:** none — no run_id. The hits, misses, causes and false hits of the seven runs in experiments/results/ stand
   (done conditions 3 and 4); their t_embed_ms, t_overlap_ms and t_total_ms do not pool with any run after this change.
+
+### ADR-038 — The generator states each case the facts give, and a refusal is kept apart from a real answer
+**Decided (method)** · 2026-11-29 · the author, in chat (a quick fix outside the task flow, at the author's request) ·
+*ADR-029 (the NO_ANSWER sentinel and the fallback); `rag/src/rag/generate.py`; `contracts/interfaces.md` §B (v0.42)*
+
+- **The problem, seen in the demo.** "What is the return window for this laptop?" retrieves both the New (30 days) and
+  the Renewed (90 days) return policy. The 2B generator, which samples its words, sometimes read "two answers" as "no
+  answer" and wrote NO_ANSWER, and the fail-closed check then served the fallback for a question the facts answer.
+- **The prompt** (hash `7a6acf97…` → `dd51a127…`) gains one rule, "If the facts give different answers for different
+  cases (for example new or renewed, opened or unopened), state each case briefly.", and one two-case example. Every
+  other rule, the NO_ANSWER sentinel and the template are unchanged.
+- **The check** (`finalize`) no longer throws a real answer away for a stray sentinel. It drops every clause that
+  refuses, the sentinel or a refusal in the model's own words ("the facts do not mention …", "is not provided", "no
+  information about …"), and serves what is left. Only when nothing real is left does it serve the fixed fallback,
+  flagged `no_answer`, and the gateway caches nothing. An own-words refusal was cached before this change; it no longer is.
+- **Measured before adopting it** (functional, `citable: no`, v2, green pressure, in-process calls to the served model,
+  one generation each unless noted): the laptop question ×10, wrong fallback 1 → 0; 10–12 answerable policy questions,
+  wrong fallback 2/12 → 2/10; 20 questions the workload marks unanswerable, correctly refused 8 → 13. A first wording,
+  "NO_ANSWER only when the facts say nothing", was rejected: it fell to 3/20 refused, with own-words refusals and
+  invented answers.
+- **Tests:** the pinned prompt hash in `rag/tests/test_generate_prompt.py` and in `rag/tests/test_server_cancel.py`
+  updated with the author's approval (2026-11-29, both files named in chat); their other assertions and
+  the sentinel and ordinary-answer cases are unchanged and pass. New: `rag/tests/test_generate_refusals.py`.
+- **Invalidates:** none — no run_id is a headline run (the sweep has not started). The seven exploratory runs used the
+  old prompt; their generated answers do not pool with any run after this change.
+
