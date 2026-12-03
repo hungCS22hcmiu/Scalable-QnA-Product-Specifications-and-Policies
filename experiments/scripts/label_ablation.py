@@ -248,7 +248,12 @@ def _item_lines(item: dict) -> list[str]:
     return lines
 
 
-def write_sheet(items: list[dict], out: Path, written_at: str) -> None:
+def write_sheet(
+    items: list[dict],
+    out: Path,
+    written_at: str,
+    title: str = "Labelling sheet, item 5.2",
+) -> None:
     """The author's blind sheet. One section per item: the question, the product, the gold evidence chunk by
     chunk, the answer, and an empty `label:` line. No reference, verdict, cache outcome, overlap or stratum.
     Writes once; never over a file that exists."""
@@ -258,7 +263,7 @@ def write_sheet(items: list[dict], out: Path, written_at: str) -> None:
             f"{out} exists; the author's labels are never overwritten"
         )
     lines = [
-        f"# Labelling sheet, item 5.2, {len(items)} items",
+        f"# {title}, {len(items)} items",
         "",
         f"written_at: {written_at}",
         "",
@@ -295,14 +300,19 @@ def parse_sheet(text: str) -> dict[int, str]:
     return {n: _mark(LABEL, s) for n, s in _sections(text).items()}
 
 
-def write_refsheet(items: list[dict], out: Path, written_at: str) -> None:
+def write_refsheet(
+    items: list[dict],
+    out: Path,
+    written_at: str,
+    title: str = "Reference check, item 5.2",
+) -> None:
     """The second sheet: each item adds the reference answer and the author's locked label (read-only), and
     an empty `reference right:` line. Writes once."""
     out = Path(out)
     if out.exists():
         raise AblationRefused(f"{out} exists; the author's marks are never overwritten")
     lines = [
-        f"# Reference check, item 5.2, {len(items)} items",
+        f"# {title}, {len(items)} items",
         "",
         f"written_at: {written_at}",
         "",
@@ -1293,8 +1303,809 @@ def format_scores(scores: dict) -> list[str]:
 
 
 # =================================================================================================
+# ADR-039: the `v2` floor (Part A) and the hand audit of the two headline points (Part B)
+# =================================================================================================
+# Both parts reuse the sheet format, the rubric, the lock and the reference check of item 5.2 above, so a
+# label means here what it meant there. Sheets and sample files hold PQA text or the point of an item, so
+# they stay under a gitignored `evidence/private/` path. The tracked outputs are counts and hashes only.
+SWEEP_TRAIL = ROOT / "docs" / "work" / "2026-11-18-config-sweep"
+FLOOR_DIR = SWEEP_TRAIL / "evidence" / "private" / "floor-v2"
+AUDIT_DIR = SWEEP_TRAIL / "evidence" / "private" / "audit"
+FLOOR_OUT = SWEEP_TRAIL / "evidence" / "floor-v2.json"
+AUDIT_OUT = SWEEP_TRAIL / "evidence" / "hand-audit.json"
+AUDIT_TXT = SWEEP_TRAIL / "evidence" / "hand-audit.txt"
+ADR39_SEED = 39
+FLOOR_PER_FAMILY = 30
+FLOOR_RUNS = 52
+AUDIT_PER_POINT = 300
+AUDIT_RUNS = 2
+DELTA = 0.05
+HIT_CACHES = ("TIER1_HIT", "TIER2_HIT")
+FLOOR_FAMILIES = ("3", "3p", "4-off-off", "4-on-off", "4-on-on")
+FLOOR_TITLE = "Labelling sheet, v2 floor"
+FLOOR_REF_TITLE = "Reference check, v2 floor"
+AUDIT_TITLE = "Hand audit, pass 1"
+AUDIT_TITLE2 = "Hand audit, pass 2 (the entry's MISS)"
+
+
+def _arms_of(results_dir: Path, run_id: str) -> dict:
+    manifest = yaml.safe_load((Path(results_dir) / run_id / "manifest.yaml").read_text())
+    return manifest["arms"]
+
+
+def family_of(arms: dict) -> str | None:
+    """The family of a run, as ADR-039 names it: `3`, `3p`, or configuration 4's arm `4-<gate>-<mixed>`.
+    Configurations 1 and 2 have no Tier-2 hit and are not in the frame: `None`."""
+    import point_metrics as pm
+
+    label = pm.config_label(arms)
+    if label in ("1", "2"):
+        return None
+    if label in ("3", "3p"):
+        return label
+    if label == "4":
+        family = f"4-{arms.get('support_gate')}-{arms.get('mixed_lane')}"
+        if family in FLOOR_FAMILIES:
+            return family
+    raise AblationRefused(f"a run of configuration {label!r} with arms {arms!r} is in no family")
+
+
+def _hit_rows(records: list[dict], judge_records: list[dict]) -> list[dict]:
+    """The judged hits of one run, one row per verdict key (the first record wins). A hit with no
+    `product_id` is left out, as the 5.2 frame leaves it out (ADR-025)."""
+    raw = {r["request_id"]: r for r in records}
+    rows: dict[str, dict] = {}
+    for j in judge_records:
+        key = j.get("verdict_key")
+        if j.get("cache") not in HIT_CACHES or not key or key in rows:
+            continue
+        r = raw.get(j["request_id"])
+        if r is None:
+            raise AblationRefused(f"{j['request_id']}: a judge record with no raw record")
+        if not r.get("product_id"):
+            continue
+        rows[key] = {
+            "verdict_key": key,
+            "request_id": j["request_id"],
+            "qa_id": j["qa_id"],
+            "cache": j["cache"],
+        }
+    return list(rows.values())
+
+
+def _write_or_compare_draw(
+    out_dir: Path,
+    sample_text: str,
+    summary: dict,
+    now: Callable[[], str],
+    log: Callable[[str], None],
+) -> int:
+    """As `run_draw`: write `sample.jsonl` and `draw.json`; when both exist, compare with a fresh draw and
+    print `identical`, or return 1."""
+    draw_path, sample_path = out_dir / "draw.json", out_dir / "sample.jsonl"
+    if draw_path.exists() and sample_path.exists():
+        problems = []
+        if sample_path.read_text(encoding="utf-8") != sample_text:
+            problems.append("sample.jsonl differs from a fresh draw")
+        written = json.loads(draw_path.read_text())
+        written.pop("written_at", None)
+        if written != summary:
+            problems.append("draw.json differs from a fresh draw")
+        if problems:
+            log("DIFFERENT: " + "; ".join(problems))
+            return 1
+        log("identical")
+        return 0
+    if draw_path.exists() or sample_path.exists():
+        raise AblationRefused(f"only one of {draw_path} and {sample_path} exists")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _write_new(sample_path, sample_text)
+    _write_new(draw_path, json.dumps({"written_at": now(), **summary}, indent=2) + "\n")
+    log(f"  wrote {draw_path} and {sample_path}")
+    return 0
+
+
+def _items_for(
+    rows: list[dict], results_dir: Path, refs_dir: Path, texts: dict[str, str]
+) -> dict[tuple[str, str], dict]:
+    """`(run_id, verdict key) -> item` for rows that name their run: `load_items` once per run."""
+    out: dict[tuple[str, str], dict] = {}
+    for run_id in sorted({r["run_id"] for r in rows}):
+        part = [r for r in rows if r["run_id"] == run_id]
+        loaded = load_items(Path(results_dir) / run_id, part, refs_dir, texts)
+        out.update({(run_id, k): v for k, v in loaded.items()})
+    return out
+
+
+def _write_numbered_sheet(
+    out_dir: Path,
+    rows: list[dict],
+    items: dict[tuple[str, str], dict],
+    *,
+    sheet_name: str,
+    items_name: str,
+    title: str,
+    now: Callable[[], str],
+    log: Callable[[str], None],
+    extra: Callable[[dict], dict] = lambda r: {},
+) -> int:
+    """The blind sheet of `rows`, numbered 1.. in the order given, and the items file (item -> key, run)."""
+    sheet_path, items_path = out_dir / sheet_name, out_dir / items_name
+    for path in (sheet_path, items_path):
+        if path.exists():
+            raise AblationRefused(f"{path} exists; the sheet is written once")
+    when = now()
+    numbered = [
+        {**items[(r["run_id"], r["verdict_key"])], "item": n}
+        for n, r in enumerate(rows, 1)
+    ]
+    write_sheet(numbered, sheet_path, when, title)
+    _write_new(
+        items_path,
+        _jsonl_text(
+            [
+                {
+                    "item": n,
+                    "verdict_key": r["verdict_key"],
+                    "run_id": r["run_id"],
+                    **extra(r),
+                    "written_at": when,
+                }
+                for n, r in enumerate(rows, 1)
+            ]
+        ),
+    )
+    log(f"  wrote {sheet_path} ({len(rows)} items) and {items_path}")
+    return 0
+
+
+def _lock_marks(
+    out_dir: Path,
+    sheet_name: str,
+    items_name: str,
+    labels_name: str,
+    now: Callable[[], str],
+    log: Callable[[str], None],
+) -> list[dict]:
+    """Read a sheet, refuse an unmarked item or a word other than `correct`, `incorrect`, `unsure`, and
+    write `labels_name` (each row carries the sheet's sha256). Rows keep the items file's other fields."""
+    labels_path = out_dir / labels_name
+    if labels_path.exists():
+        raise AblationRefused(f"{labels_path} exists; the lock is written once")
+    items = _items_of_file(out_dir / items_name)
+    sheet_bytes = (out_dir / sheet_name).read_bytes()
+    marks = parse_sheet(sheet_bytes.decode("utf-8"))
+    if set(marks) != {it["item"] for it in items}:
+        raise AblationRefused("the sheet's items are not the items of its items file")
+    unmarked = sorted(n for n, w in marks.items() if w == "")
+    if unmarked:
+        raise AblationRefused(f"{len(unmarked)} items unmarked: {unmarked[:10]}")
+    unknown = sorted(n for n, w in marks.items() if w not in LABEL_WORDS)
+    if unknown:
+        raise AblationRefused(f"items {unknown[:10]} carry a word other than {LABEL_WORDS}")
+    sheet_sha = hashlib.sha256(sheet_bytes).hexdigest()
+    when = now()
+    rows = [
+        {
+            **{k: v for k, v in it.items() if k != "written_at"},
+            "label": marks[it["item"]],
+            "sheet_sha256": sheet_sha,
+            "written_at": when,
+        }
+        for it in items
+    ]
+    _write_new(labels_path, _jsonl_text(rows))
+    counts = Counter(r["label"] for r in rows)
+    log(
+        f"  {len(rows)} labels: {counts['correct']} correct, {counts['incorrect']} incorrect, "
+        f"{counts['unsure']} unsure; sheet sha256 {sheet_sha}"
+    )
+    return rows
+
+
+def _items_of_file(path: Path) -> list[dict]:
+    if not Path(path).is_file():
+        raise AblationRefused(f"no {path}; write the sheet first")
+    return sorted(_read_jsonl(path), key=lambda r: r["item"])
+
+
+def _need(path: Path, what: str) -> Path:
+    if not Path(path).is_file():
+        raise AblationRefused(f"no {path}; {what}")
+    return Path(path)
+
+
+# -------------------------------------------------------------------------------------------------
+# Part A: the floor
+# -------------------------------------------------------------------------------------------------
+def floor_draw(
+    runs: list[str],
+    *,
+    expected: list[str],
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = FLOOR_DIR,
+    seed: int = ADR39_SEED,
+    per_family: int = FLOOR_PER_FAMILY,
+    n_runs: int = FLOOR_RUNS,
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> int:
+    """ADR-039 Part A's draw: `per_family` hits for each of the five families, by `random.Random(seed)` over
+    the family's verdict keys sorted. The frame is every judged hit of the runs, one row per verdict key.
+    Refuses unless `runs` are exactly `expected` (the done validation runs) and `n_runs` of them, and
+    refuses a family with fewer than `per_family` keys. A second call prints `identical`, or returns 1."""
+    runs = list(runs)
+    if len(set(runs)) != len(runs):
+        raise AblationRefused("a run id is given twice")
+    if len(runs) != n_runs:
+        raise AblationRefused(f"{len(runs)} runs given; the floor draws from exactly {n_runs}")
+    if set(runs) != set(expected):
+        raise AblationRefused("the runs are not the done validation runs of the sweep")
+    frame_rows: dict[str, dict] = {}
+    skipped = 0
+    for run_id in sorted(runs):
+        _, records, judge_records = _load_run(results_dir, run_id)
+        family = family_of(_arms_of(results_dir, run_id))
+        if family is None:
+            skipped += 1
+            continue
+        for row in _hit_rows(records, judge_records):
+            frame_rows.setdefault(
+                row["verdict_key"], {**row, "run_id": run_id, "family": family}
+            )
+    by_family = {
+        f: sorted(k for k, r in frame_rows.items() if r["family"] == f)
+        for f in FLOOR_FAMILIES
+    }
+    thin = {f: len(k) for f, k in by_family.items() if len(k) < per_family}
+    if thin:
+        raise AblationRefused(f"a family has fewer than {per_family} hit keys: {thin}")
+    sample: list[dict] = []
+    for f in FLOOR_FAMILIES:
+        picked = random.Random(seed).sample(by_family[f], per_family)
+        sample += [frame_rows[k] for k in picked]
+    sample.sort(key=lambda r: r["verdict_key"])
+    sample_text = _jsonl_text(sample)
+    summary = {
+        "runs": sorted(runs),
+        "runs_without_tier2_hits": skipped,
+        "seed": seed,
+        "per_family": per_family,
+        "frame": {f: len(k) for f, k in by_family.items()},
+        "sample": _count_by(sample, "family"),
+        "sample_sha256": _sha256_text(sample_text),
+    }
+    return _write_or_compare_draw(Path(out_dir), sample_text, summary, now, log)
+
+
+def _v2_inputs(dataset: str, split: str) -> tuple[Path, dict[str, str]]:
+    import dataset_profile
+
+    prof = dataset_profile.profile(dataset)
+    return (
+        prof.references_dir / split,
+        refs.corpus_chunks(prof.corpus_dir)[1],
+    )
+
+
+def floor_sheet(
+    *,
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = FLOOR_DIR,
+    refs_dir: Path,
+    texts: dict[str, str],
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> int:
+    """The floor's blind sheet: the sample's items in key order, so a family is not visible from the order."""
+    out_dir = Path(out_dir)
+    sample = _read_jsonl(_need(out_dir / "sample.jsonl", "run floor-draw first"))
+    items = _items_for(sample, results_dir, refs_dir, texts)
+    return _write_numbered_sheet(
+        out_dir,
+        sample,
+        items,
+        sheet_name="sheet.md",
+        items_name="items.jsonl",
+        title=FLOOR_TITLE,
+        now=now,
+        log=log,
+    )
+
+
+def floor_lock(
+    *,
+    out_dir: Path = FLOOR_DIR,
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> list[dict]:
+    """Lock the author's labels of the floor sheet into `labels.jsonl`."""
+    return _lock_marks(Path(out_dir), "sheet.md", "items.jsonl", "labels.jsonl", now, log)
+
+
+def _floor_verdicts(results_dir: Path, sample: list[dict]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for run_id in sorted({r["run_id"] for r in sample}):
+        verdicts = _verdict_map(Path(results_dir) / run_id / "judge" / "verdicts.jsonl")
+        for r in sample:
+            if r["run_id"] == run_id:
+                if r["verdict_key"] not in verdicts:
+                    raise AblationRefused(
+                        f"key {_short(r['verdict_key'])} has no verdict in {run_id}"
+                    )
+                out[r["verdict_key"]] = verdicts[r["verdict_key"]]
+    return out
+
+
+def floor_refsheet(
+    *,
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = FLOOR_DIR,
+    refs_dir: Path,
+    texts: dict[str, str],
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> int:
+    """The second sheet, from the locked labels: the keys where `judge-v1` and the author both decided and
+    differ, each with its reference (Entry 5)."""
+    out_dir = Path(out_dir)
+    ref_path = out_dir / "refsheet.md"
+    if ref_path.exists():
+        raise AblationRefused(f"{ref_path} exists; the second sheet is written once")
+    sample = _read_jsonl(_need(out_dir / "sample.jsonl", "run floor-draw first"))
+    label_rows = _read_jsonl(_need(out_dir / "labels.jsonl", "run floor-lock first"))
+    labels = {r["verdict_key"]: r["label"] for r in label_rows}
+    number = {r["verdict_key"]: r["item"] for r in label_rows}
+    order = [r["verdict_key"] for r in sorted(label_rows, key=lambda r: r["item"])]
+    wrong = disagreements(labels, _floor_verdicts(results_dir, sample), order)
+    by_key = {r["verdict_key"]: r for r in sample}
+    items = _items_for([by_key[k] for k in wrong], results_dir, refs_dir, texts)
+    second = [
+        {**items[(by_key[k]["run_id"], k)], "item": number[k], "label": labels[k]}
+        for k in wrong
+    ]
+    write_refsheet(second, ref_path, now(), FLOOR_REF_TITLE)
+    log(f"  decided disagreements with {SOURCE_JUDGE}: {len(wrong)}; second sheet {ref_path}")
+    return len(wrong)
+
+
+def floor_score(
+    *,
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = FLOOR_DIR,
+    out_path: Path = FLOOR_OUT,
+    v1_floor_path: Path | None = None,
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> dict:
+    """Score the `v2` floor from the locked labels and write `evidence/floor-v2.json` (counts and hashes).
+
+    `hits` has the shape of ADR-026's `floor.json` (`point_metrics.load_floor` reads it): the four cells and
+    the false-alarm, miss and disagreement rates over the 150 hits. `by_family` is descriptive. `v1_check`
+    sets each `v2` rate against the `v1` floor's interval. A refused or not `consistent` correction is
+    written down and the call raises `AblationRefused` after writing, so the task stops for the author."""
+    import noise_floor
+    import point_metrics as pm
+
+    out_dir, out_path = Path(out_dir), Path(out_path)
+    if out_path.exists():
+        raise AblationRefused(f"{out_path} exists; the floor is never overwritten")
+    sample = _read_jsonl(_need(out_dir / "sample.jsonl", "run floor-draw first"))
+    items = _items_of_file(out_dir / "items.jsonl")
+    label_rows = _read_jsonl(_need(out_dir / "labels.jsonl", "run floor-lock first"))
+    sheet_path = out_dir / "sheet.md"
+    sheet_sha = hashlib.sha256(sheet_path.read_bytes()).hexdigest()
+    if {r["sheet_sha256"] for r in label_rows} != {sheet_sha}:
+        raise AblationRefused("the sheet changed after the lock: its sha256 is not the one in labels.jsonl")
+    keys = {r["verdict_key"] for r in sample}
+    if not (keys == {r["verdict_key"] for r in label_rows} == {it["verdict_key"] for it in items}):
+        raise AblationRefused("the sample, the items and the labels differ")
+    labels = {r["verdict_key"]: r["label"] for r in label_rows}
+    verdicts = _floor_verdicts(results_dir, sample)
+    order = [r["verdict_key"] for r in sorted(label_rows, key=lambda r: r["item"])]
+    number = {r["verdict_key"]: r["item"] for r in label_rows}
+
+    wrong = disagreements(labels, verdicts, order)
+    ref_path = _need(out_dir / "refsheet.md", "run floor-refsheet first")
+    marks = parse_refsheet(ref_path.read_text(encoding="utf-8"))
+    if set(marks) != {number[k] for k in wrong}:
+        raise AblationRefused("the second sheet is not the decided disagreements")
+    bad = sorted(n for n, w in marks.items() if w not in ("yes", "no"))
+    if bad:
+        raise AblationRefused(f"second sheet items {bad[:10]} are not marked yes or no")
+
+    def pairs(rows: list[dict]) -> list[tuple[str, str]]:
+        return [
+            (verdicts[r["verdict_key"]], LABEL_TO_VERDICT[labels[r["verdict_key"]]])
+            for r in rows
+        ]
+
+    hits = noise_floor.floor_block(pairs(sample))
+    by_family = {
+        f: {
+            "keys": sum(1 for r in sample if r["family"] == f),
+            **noise_floor.floor_block(pairs([r for r in sample if r["family"] == f])),
+        }
+        for f in FLOOR_FAMILIES
+    }
+    worked: dict
+    try:
+        worked = noise_floor.corrected_rate(*noise_floor.WORKED, hits)
+    except AblationRefused as e:
+        worked = {"refused": str(e)}
+    correction = {
+        "formula": noise_floor.FORMULA,
+        "z": noise_floor.FLOOR_Z,
+        "worked": worked,
+    }
+    v1 = pm.load_floor(v1_floor_path or pm.DEFAULT_FLOOR)
+    v1_check = {}
+    for name in ("false_alarm", "miss", "disagreement"):
+        rate, interval = hits[name]["rate"], (v1.get(name) or {}).get("wilson95")
+        v1_check[name] = {
+            "v2": rate,
+            "v1_interval": interval,
+            "inside": None
+            if rate is None or interval is None
+            else interval[0] <= rate <= interval[1],
+        }
+    doc = {
+        "written_at": now(),
+        "judge": SOURCE_JUDGE,
+        "citable": True,
+        "seed": ADR39_SEED,
+        "runs": json.loads((out_dir / "draw.json").read_text())["runs"],
+        "sample_sha256": _sha256_text(_jsonl_text(sample)),
+        "sheet_sha256": sheet_sha,
+        "refsheet_sha256": hashlib.sha256(ref_path.read_bytes()).hexdigest(),
+        "labels_sha256": hashlib.sha256((out_dir / "labels.jsonl").read_bytes()).hexdigest(),
+        "labels": dict(sorted(Counter(labels.values()).items())),
+        "reference_check": {
+            "checked": len(marks),
+            "reference_wrong": sum(1 for w in marks.values() if w == "no"),
+        },
+        "hits": hits,
+        "correction": correction,
+        "v1_check": v1_check,
+        "by_family": by_family,
+    }
+    _write_new(out_path, json.dumps(doc, indent=2) + "\n")
+    for name in ("false_alarm", "miss", "disagreement"):
+        log(f"  {name.replace('_', ' '):13} {_fmt_rate(hits[name])}   v1 inside: {v1_check[name]['inside']}")
+    for f in FLOOR_FAMILIES:
+        log(
+            f"  family {f}: false alarm {_fmt_rate(by_family[f]['false_alarm'])}; "
+            f"miss {_fmt_rate(by_family[f]['miss'])}"
+        )
+    log(f"  wrote {out_path}")
+    if "refused" in worked:
+        raise AblationRefused(f"STOP for the author: the correction is refused ({worked['refused']})")
+    if worked["consistent"] is not True:
+        raise AblationRefused("STOP for the author: the correction reads consistent: false")
+    return doc
+
+
+# -------------------------------------------------------------------------------------------------
+# Part B: the hand audit
+# -------------------------------------------------------------------------------------------------
+def audit_draw(
+    runs: list[str],
+    *,
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = AUDIT_DIR,
+    seed: int = ADR39_SEED,
+    per_point: int = AUDIT_PER_POINT,
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> int:
+    """ADR-039 Part B's draw over the two test runs: `per_point` hit keys a run (every key if fewer) by
+    `random.Random(seed).sample` over the keys sorted, then one shuffle of both lists together by the same
+    seed. The point of each item is kept in `sample.jsonl` only, never on the sheet."""
+    runs = list(runs)
+    if len(runs) != AUDIT_RUNS or len(set(runs)) != AUDIT_RUNS:
+        raise AblationRefused(f"the audit draws from exactly {AUDIT_RUNS} different runs")
+    sample: list[dict] = []
+    by_run: dict[str, dict] = {}
+    points = []
+    for run_id in runs:
+        _, records, judge_records = _load_run(results_dir, run_id)
+        point = family_of(_arms_of(results_dir, run_id))
+        if point is None:
+            raise AblationRefused(f"{run_id}: configurations 1 and 2 have no hits to audit")
+        points.append(point)
+        frame_rows = {r["verdict_key"]: r for r in _hit_rows(records, judge_records)}
+        keys = sorted(frame_rows)
+        picked = random.Random(seed).sample(keys, min(per_point, len(keys)))
+        by_run[run_id] = {"point": point, "frame_keys": len(keys), "sampled": len(picked)}
+        sample += [
+            {**frame_rows[k], "run_id": run_id, "point": point} for k in sorted(picked)
+        ]
+    if len(set(points)) != len(points):
+        raise AblationRefused(f"the two runs are one point ({points[0]!r}); the audit compares two")
+    random.Random(seed).shuffle(sample)
+    sample_text = _jsonl_text(sample)
+    summary = {
+        "runs": list(runs),
+        "seed": seed,
+        "per_point": per_point,
+        "by_run": by_run,
+        "sample_sha256": _sha256_text(sample_text),
+    }
+    return _write_or_compare_draw(Path(out_dir), sample_text, summary, now, log)
+
+
+def audit_sheet(
+    *,
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = AUDIT_DIR,
+    refs_dir: Path,
+    texts: dict[str, str],
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> int:
+    """Pass 1: both points' items in the sample's shuffled order, one blind sheet."""
+    out_dir = Path(out_dir)
+    sample = _read_jsonl(_need(out_dir / "sample.jsonl", "run audit-draw first"))
+    items = _items_for(sample, results_dir, refs_dir, texts)
+    return _write_numbered_sheet(
+        out_dir,
+        sample,
+        items,
+        sheet_name="sheet.md",
+        items_name="items.jsonl",
+        title=AUDIT_TITLE,
+        now=now,
+        log=log,
+    )
+
+
+def audit_lock(
+    *, out_dir: Path = AUDIT_DIR, now: Callable[[], str] = _now, log: Callable[[str], None] = print
+) -> list[dict]:
+    """Lock pass 1 into `labels.jsonl`."""
+    return _lock_marks(Path(out_dir), "sheet.md", "items.jsonl", "labels.jsonl", now, log)
+
+
+def audit_sheet2(
+    *,
+    results_dir: Path = RESULTS_DIR,
+    out_dir: Path = AUDIT_DIR,
+    refs_dir: Path,
+    texts: dict[str, str],
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> int:
+    """Pass 2: for each hit marked `incorrect`, its entry's MISS, found through the hit's judge record's
+    `entry_miss_request_id` (never through `entry_id`, which a later MISS can rewrite; ADR-032). The MISS
+    is shown with its own question. A MISS shared by several wrong hits is one item."""
+    out_dir = Path(out_dir)
+    label_rows = _read_jsonl(_need(out_dir / "labels.jsonl", "run audit-lock first"))
+    sample = {
+        (r["run_id"], r["verdict_key"]): r
+        for r in _read_jsonl(_need(out_dir / "sample.jsonl", "run audit-draw first"))
+    }
+    judged: dict[str, dict[str, dict]] = {}
+    groups: dict[tuple[str, str], dict] = {}
+    for lab in sorted(label_rows, key=lambda r: r["item"]):
+        if lab["label"] != "incorrect":
+            continue
+        run_id = lab["run_id"]
+        if run_id not in judged:
+            rows = _read_jsonl(Path(results_dir) / run_id / "judge" / "records.jsonl")
+            judged[run_id] = {r["request_id"]: r for r in rows}
+        hit = sample[(run_id, lab["verdict_key"])]
+        miss_id = judged[run_id][hit["request_id"]].get("entry_miss_request_id")
+        miss = judged[run_id].get(miss_id) if miss_id else None
+        if miss is None or not miss.get("verdict_key"):
+            raise AblationRefused(f"item {lab['item']}: its judge record names no judged entry MISS")
+        group = groups.setdefault(
+            (run_id, miss["verdict_key"]),
+            {
+                "request_id": miss_id,
+                "qa_id": miss["qa_id"],
+                "verdict_key": miss["verdict_key"],
+                "run_id": run_id,
+                "entry_miss_request_id": miss_id,
+                "hit_items": [],
+            },
+        )
+        group["hit_items"].append(lab["item"])
+    rows2 = list(groups.values())
+    items = _items_for(rows2, results_dir, refs_dir, texts)
+    return _write_numbered_sheet(
+        out_dir,
+        rows2,
+        items,
+        sheet_name="sheet2.md",
+        items_name="items2.jsonl",
+        title=AUDIT_TITLE2,
+        now=now,
+        log=log,
+        extra=lambda r: {
+            "entry_miss_request_id": r["entry_miss_request_id"],
+            "hit_items": r["hit_items"],
+        },
+    )
+
+
+def audit_lock2(
+    *, out_dir: Path = AUDIT_DIR, now: Callable[[], str] = _now, log: Callable[[str], None] = print
+) -> list[dict]:
+    """Lock pass 2 into `labels2.jsonl`, and write `lock2.json` (the lock time and the sheet's sha256), which
+    stays when no hit was marked `incorrect` and the second sheet holds no item."""
+    out_dir = Path(out_dir)
+    rows = _lock_marks(out_dir, "sheet2.md", "items2.jsonl", "labels2.jsonl", now, log)
+    sheet_sha = hashlib.sha256((out_dir / "sheet2.md").read_bytes()).hexdigest()
+    when = rows[0]["written_at"] if rows else now()
+    _write_new(
+        out_dir / "lock2.json",
+        json.dumps({"written_at": when, "sheet_sha256": sheet_sha, "items": len(rows)}) + "\n",
+    )
+    return rows
+
+
+def hand_rate(k: int, n: int) -> dict:
+    """Hand a' = k / n with its Wilson 95 % interval, and ADR-039's two words: `holds` when the rate is at
+    most 5 % (integer test, no rounding), `certified` when the interval's upper end is at most 5 %."""
+    block = _rate(k, n)
+    interval = block["wilson95"]
+    block["holds"] = n > 0 and k * 20 <= n
+    block["certified"] = interval is not None and interval[1] <= DELTA
+    return block
+
+
+def audit_score(
+    *,
+    out_dir: Path = AUDIT_DIR,
+    out_path: Path = AUDIT_OUT,
+    txt_path: Path = AUDIT_TXT,
+    now: Callable[[], str] = _now,
+    log: Callable[[str], None] = print,
+) -> dict:
+    """Score both points and write `hand-audit.json` and `.txt` (counts and hashes). Per point: `n` the
+    sampled hits marked `correct` or `incorrect`, `k'` the hits marked `incorrect` whose entry's MISS is
+    marked `correct`, hand a' = k'/n with a Wilson 95 % interval, `holds`, `certified`, and the lock times."""
+    out_dir, out_path, txt_path = Path(out_dir), Path(out_path), Path(txt_path)
+    for path in (out_path, txt_path):
+        if path.exists():
+            raise AblationRefused(f"{path} exists; the audit is never overwritten")
+    sample_path = _need(out_dir / "sample.jsonl", "run audit-draw first")
+    draw = json.loads((out_dir / "draw.json").read_text())
+    label_rows = _read_jsonl(_need(out_dir / "labels.jsonl", "run audit-lock first"))
+    label2 = _read_jsonl(_need(out_dir / "labels2.jsonl", "run audit-lock2 first"))
+    lock2 = json.loads(_need(out_dir / "lock2.json", "run audit-lock2 first").read_text())
+    for name, shas in (
+        ("sheet.md", {r["sheet_sha256"] for r in label_rows}),
+        ("sheet2.md", {r["sheet_sha256"] for r in label2} | {lock2["sheet_sha256"]}),
+    ):
+        sha = hashlib.sha256((out_dir / name).read_bytes()).hexdigest()
+        if shas != {sha}:
+            raise AblationRefused(f"{name} changed after its lock")
+    sample = _read_jsonl(sample_path)
+    if {(r["run_id"], r["verdict_key"]) for r in sample} != {
+        (r["run_id"], r["verdict_key"]) for r in label_rows
+    }:
+        raise AblationRefused("the sample and the labels differ")
+    miss_label_of_hit: dict[tuple[str, int], str] = {}
+    for r in label2:
+        for hit_item in r["hit_items"]:
+            miss_label_of_hit[(r["run_id"], hit_item)] = r["label"]
+    points: dict[str, dict] = {}
+    for run_id in draw["runs"]:
+        mine = [r for r in label_rows if r["run_id"] == run_id]
+        decided = [r for r in mine if r["label"] in ("correct", "incorrect")]
+        wrong = [r for r in mine if r["label"] == "incorrect"]
+        pass2 = []
+        for r in wrong:
+            word = miss_label_of_hit.get((run_id, r["item"]))
+            if word is None:
+                raise AblationRefused(f"item {r['item']}: marked incorrect, with no pass 2 label")
+            pass2.append(word)
+        k_prime = sum(1 for w in pass2 if w == "correct")
+        info = draw["by_run"][run_id]
+        points[info["point"]] = {
+            "run_id": run_id,
+            "frame_keys": info["frame_keys"],
+            "sampled": len(mine),
+            "all_hits": len(mine) == info["frame_keys"],
+            "unsure": sum(1 for r in mine if r["label"] == "unsure"),
+            "incorrect": len(wrong),
+            "entry_miss_incorrect": sum(1 for w in pass2 if w == "incorrect"),
+            "entry_miss_unsure": sum(1 for w in pass2 if w == "unsure"),
+            "k_prime": k_prime,
+            "n": len(decided),
+            "hand_a_prime": hand_rate(k_prime, len(decided)),
+        }
+    doc = {
+        "written_at": now(),
+        "citable": True,
+        "seed": draw["seed"],
+        "delta": DELTA,
+        "sample_sha256": _sha256_text(sample_path.read_text(encoding="utf-8")),
+        "sheet_sha256": label_rows[0]["sheet_sha256"] if label_rows else None,
+        "sheet2_sha256": lock2["sheet_sha256"],
+        "lock_pass1_written_at": label_rows[0]["written_at"] if label_rows else None,
+        "lock_pass2_written_at": lock2["written_at"],
+        "points": points,
+    }
+    lines = [
+        f"hand audit (ADR-039 Part B), delta {DELTA}, seed {doc['seed']}, citable: yes",
+        f"pass 1 locked {doc['lock_pass1_written_at']}; pass 2 locked {doc['lock_pass2_written_at']}",
+    ]
+    for name, p in points.items():
+        a = p["hand_a_prime"]
+        words = "certified at delta by hand" if a["certified"] else (
+            "holds delta by hand, not certified" if a["holds"] else "does not hold delta by hand"
+        )
+        lines += [
+            (
+                f"point {name} (run {p['run_id']}): n {p['n']} of {p['frame_keys']} hits"
+                f"{' (every hit)' if p['all_hits'] else ''}, k' {p['k_prime']}, hand a' {_fmt_rate(a)}: {words}"
+            ),
+            (
+                f"    marked incorrect {p['incorrect']}; entry MISS incorrect {p['entry_miss_incorrect']}, "
+                f"unsure {p['entry_miss_unsure']}; hits unsure {p['unsure']}"
+            ),
+        ]
+    _write_new(out_path, json.dumps(doc, indent=2) + "\n")
+    _write_new(txt_path, "\n".join(lines) + "\n")
+    for line in lines:
+        log(line)
+    log(f"  wrote {out_path} and {txt_path}")
+    return doc
+
+
+# =================================================================================================
 # Command line
 # =================================================================================================
+ADR39_COMMANDS = (
+    "floor-draw",
+    "floor-sheet",
+    "floor-lock",
+    "floor-refsheet",
+    "floor-score",
+    "audit-draw",
+    "audit-sheet",
+    "audit-lock",
+    "audit-sheet2",
+    "audit-lock2",
+    "audit-score",
+)
+
+
+def _run_adr39(args: argparse.Namespace) -> int:
+    """The ADR-039 subcommands. Nothing here loads a model."""
+    c, d, results = args.command, args.dir, args.results_dir
+    if c == "floor-draw":
+        import sweep
+
+        cells = sweep.load_cells(sweep.default_cells("validation"))
+        expected = sweep.done_ids(cells, "validation", results)
+        return floor_draw(args.runs, expected=expected, results_dir=results, out_dir=d, seed=args.seed)
+    if c == "audit-draw":
+        return audit_draw(args.runs, results_dir=results, out_dir=d, seed=args.seed)
+    if c == "floor-lock":
+        floor_lock(out_dir=d)
+    elif c == "audit-lock":
+        audit_lock(out_dir=d)
+    elif c == "audit-lock2":
+        audit_lock2(out_dir=d)
+    elif c == "floor-score":
+        floor_score(results_dir=results, out_dir=d, out_path=args.out, v1_floor_path=args.v1_floor)
+    elif c == "audit-score":
+        audit_score(out_dir=d, out_path=args.out, txt_path=args.txt)
+    else:
+        refs_dir, texts = _v2_inputs(args.dataset, args.split)
+        fn = {
+            "floor-sheet": floor_sheet,
+            "floor-refsheet": floor_refsheet,
+            "audit-sheet": audit_sheet,
+            "audit-sheet2": audit_sheet2,
+        }[c]
+        fn(results_dir=results, out_dir=d, refs_dir=refs_dir, texts=texts)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
@@ -1318,8 +2129,39 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("--sheet", type=Path, default=SHEET_PATH)
     p_score.add_argument("--refsheet", type=Path, default=REFSHEET_PATH)
 
+    # ADR-039: Part A (the v2 floor) and Part B (the hand audit)
+    def adr39(name: str, help_text: str, *, split: str, out: Path) -> argparse.ArgumentParser:
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
+        p.add_argument("--dir", type=Path, default=out, help="the private folder of sheets and samples")
+        p.add_argument("--dataset", default="v2")
+        p.add_argument("--split", default=split)
+        return p
+
+    p = adr39("floor-draw", "ADR-039 A: 30 hits a family from the 52 validation runs", split="validation", out=FLOOR_DIR)
+    p.add_argument("--runs", nargs="+", required=True)
+    p.add_argument("--seed", type=int, default=ADR39_SEED)
+    adr39("floor-sheet", "ADR-039 A: the floor's blind sheet", split="validation", out=FLOOR_DIR)
+    adr39("floor-lock", "ADR-039 A: lock the floor labels", split="validation", out=FLOOR_DIR)
+    adr39("floor-refsheet", "ADR-039 A: the reference sheet from the locked labels", split="validation", out=FLOOR_DIR)
+    p = adr39("floor-score", "ADR-039 A: write evidence/floor-v2.json", split="validation", out=FLOOR_DIR)
+    p.add_argument("--out", type=Path, default=FLOOR_OUT)
+    p.add_argument("--v1-floor", type=Path, default=None)
+    p = adr39("audit-draw", "ADR-039 B: 300 hits a point from two test runs, one shuffle", split="test", out=AUDIT_DIR)
+    p.add_argument("--runs", nargs="+", required=True)
+    p.add_argument("--seed", type=int, default=ADR39_SEED)
+    adr39("audit-sheet", "ADR-039 B: pass 1, the blind sheet", split="test", out=AUDIT_DIR)
+    adr39("audit-lock", "ADR-039 B: lock pass 1", split="test", out=AUDIT_DIR)
+    adr39("audit-sheet2", "ADR-039 B: pass 2, each incorrect hit's entry MISS", split="test", out=AUDIT_DIR)
+    adr39("audit-lock2", "ADR-039 B: lock pass 2", split="test", out=AUDIT_DIR)
+    p = adr39("audit-score", "ADR-039 B: write evidence/hand-audit.json and .txt", split="test", out=AUDIT_DIR)
+    p.add_argument("--out", type=Path, default=AUDIT_OUT)
+    p.add_argument("--txt", type=Path, default=AUDIT_TXT)
+
     args = ap.parse_args(argv)
     try:
+        if args.command in ADR39_COMMANDS:
+            return _run_adr39(args)
         if args.command == "rf":
             # Entry 6: judge-rf-v1 failed its sanity check and is used for no score. Refuse before any
             # Ollama call and before anything is read or written.

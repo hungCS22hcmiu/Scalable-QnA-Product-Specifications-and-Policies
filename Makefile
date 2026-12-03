@@ -66,10 +66,10 @@ FREEZE_FILE ?= $(CURDIR)/data/$(DATASET_VERSION)-freeze.json
 export DEMO_EDITS_FILE FREEZE_FILE
 
 .DEFAULT_GOAL := help
-.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check seam-vector-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status demo-edits-check test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor raw-archive raw-check raw-restore figures-clean-check
+.PHONY: help setup spike ingest docmeta scope-calibrate prompt-probe scope-trial point-metrics select-point reuse-oracle dev measure ask demo-reset demo proto test test-go test-isolation-check lint verify figures check env-check ollama-env redis-check gate-corpus corpus-assemble corpus-index-check corpus-freeze corpus-verify pqa-fetch pqa-build pqa-verify pqa-select pqa-select-verify pqa-audit-sheet pqa-audit-score epqa-fetch pqa-answerability policy-check policy-sources workload-status workload-sheets workload-import workload-labels workload-author-sheet workload-author-score workload-embed workload-build workload-verify load-smoke mu-hit ui seam-check seam-vector-check support-check footprint epoch-advance epoch-race-check update-set-probe update-set-verify cache-reset cache-digest provenance-join update-set-check update-set-score verify-admission judge-gold-check judge-references replay run-manifest run-manifest-check judge judge-sanity sweep sweep-status demo-edits-check test-plan headline-b ablation-draw ablation-rf-sanity ablation-sheet ablation-lock ablation-score ablation-floor floor-v2-draw floor-v2-sheet floor-v2-lock floor-v2-refsheet floor-v2-score audit-draw audit-sheet audit-lock audit-sheet2 audit-lock2 audit-score raw-archive raw-check raw-restore figures-clean-check
 
 help: ## Show targets
-	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@grep -hE '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 setup: ## Report the tooling make verify needs but cannot find
 	@command -v redis-server  >/dev/null || echo "  brew install redis"
@@ -678,11 +678,11 @@ scope-trial: ## Item 6.0a: per lane and arm hits, judged correct/wrong, Wilson i
 #   make select-point RUNS="<id> <id> ..."
 point-metrics: ## Item 6.1: a', absolute M08, M20, layers and (WORKLOAD=<file>) the Entry 11 slices of one judged run; read-only, no model
 	@test -n "$(RUN_ID)" || { echo 'usage: make point-metrics RUN_ID=<id> [WORKLOAD=<file>]'; exit 2; }
-	@$(PY) experiments/scripts/point_metrics.py --run-id "$(RUN_ID)" $(if $(WORKLOAD),--workload "$(WORKLOAD)",)
+	@$(PY) experiments/scripts/point_metrics.py --run-id "$(RUN_ID)" $(if $(WORKLOAD),--workload "$(WORKLOAD)",) $(if $(FLOOR),--floor "$(FLOOR)",)
 
 select-point: ## Item 6.1: the H1 verdict and Entry 11's objective over judged runs; read-only, no model (RUNS="<id> <id> ...")
 	@test -n "$(RUNS)" || { echo 'usage: make select-point RUNS="<run_id> <run_id> ..."'; exit 2; }
-	@$(PY) experiments/scripts/select_point.py $(RUNS) --workload "$(if $(filter command line,$(origin WORKLOAD)),$(WORKLOAD),data/workload-$(DATASET_VERSION)-validation.json)"
+	@$(PY) experiments/scripts/select_point.py $(RUNS) --workload "$(if $(filter command line,$(origin WORKLOAD)),$(WORKLOAD),data/workload-$(DATASET_VERSION)-validation.json)" $(if $(FLOOR),--floor "$(FLOOR)",)
 
 # Item 6.1, review change 1: M22, the reuse oracle of one run (docs/contracts/metrics.md). A judge-free reading of
 # every hit-or-miss decision against the workload's labels: rho, recall, precision, the false misses by cause. It reads
@@ -753,7 +753,7 @@ test-plan: ## Item 6.2: write experiments/sweep/cells-v2-test.json from the 52 v
 	@$(PY) experiments/scripts/headline_b.py plan
 
 headline-b: ## Item 6.2: Entry 11's reading of Headline B on the test runs, with Wilson intervals; read-only, no model
-	@$(PY) experiments/scripts/headline_b.py read
+	@$(PY) experiments/scripts/headline_b.py read $(if $(FLOOR),--floor "$(FLOOR)",)
 
 # Item 5.2: the labelling ablation (docs/work/2026-11-11-labelling-ablation/design.md). Five steps, in this
 # order; each writer refuses when its output exists. Only ablation-rf-sanity (citable: no) loads the judge, and
@@ -794,6 +794,57 @@ ablation-score: ## Item 5.2: score the ablation, write refcheck.jsonl and scores
 ablation-floor: ## Item 5.3: the judge's noise floor and the correction, from the locked ablation files (RUN_ID=<id>)
 	@test -n "$(RUN_ID)" || { echo "usage: make ablation-floor RUN_ID=<id>"; exit 2; }
 	$(PY) experiments/scripts/noise_floor.py --run-id "$(RUN_ID)"
+
+# ADR-039 (item 6.2, docs/work/2026-11-18-config-sweep/design.md section 3 D3). Part A measures the judge's floor again on
+# `v2` (150 hits, 30 a family); Part B is the author's hand audit of the two headline points on test (300 hits a point,
+# two passes). Sheets and samples hold PQA text or the point of an item, so they go under the trail's gitignored
+# evidence/private/; the tracked outputs are floor-v2.json, hand-audit.json and hand-audit.txt (counts and hashes). No model
+# is loaded. FLOOR=<file> makes point-metrics, select-point and headline-b read that floor (unset: ADR-026's).
+#
+#   make floor-v2-draw RUNS="$(make -s sweep-status IDS=1)"   # twice: the second prints `identical`
+#   make floor-v2-sheet                                      # then the author labels it
+#   make floor-v2-lock                                       # locks the labels, writes the reference sheet
+#   (the author marks the reference sheet)  make floor-v2-score
+#   make audit-draw RUNS="<test run of 4> <test run of 3>" ; make audit-sheet ; (pass 1) ; make audit-lock && make audit-sheet2
+#   (pass 2) ; make audit-lock2 && make audit-score
+FLOOR_V2_DIR := docs/work/2026-11-18-config-sweep/evidence/private/floor-v2
+AUDIT_DIR := docs/work/2026-11-18-config-sweep/evidence/private/audit
+
+floor-v2-draw: ## ADR-039 A: draw 30 hits a family from the 52 validation runs; a second run says identical (RUNS="<id> ...")
+	@test -n "$(RUNS)" || { echo 'usage: make floor-v2-draw RUNS="$$(make -s sweep-status IDS=1)"'; exit 2; }
+	$(PY) experiments/scripts/label_ablation.py floor-draw --dir "$(FLOOR_V2_DIR)" --runs $(RUNS)
+
+floor-v2-sheet: ## ADR-039 A: the floor's blind sheet under evidence/private/floor-v2/
+	$(PY) experiments/scripts/label_ablation.py floor-sheet --dir "$(FLOOR_V2_DIR)"
+
+floor-v2-lock: ## ADR-039 A: lock the author's floor labels, then write the reference sheet
+	$(PY) experiments/scripts/label_ablation.py floor-lock --dir "$(FLOOR_V2_DIR)"
+	$(PY) experiments/scripts/label_ablation.py floor-refsheet --dir "$(FLOOR_V2_DIR)"
+
+floor-v2-refsheet: ## ADR-039 A: write the reference sheet alone, from the locked labels
+	$(PY) experiments/scripts/label_ablation.py floor-refsheet --dir "$(FLOOR_V2_DIR)"
+
+floor-v2-score: ## ADR-039 A: score the v2 floor into evidence/floor-v2.json (counts and hashes)
+	$(PY) experiments/scripts/label_ablation.py floor-score --dir "$(FLOOR_V2_DIR)"
+
+audit-draw: ## ADR-039 B: draw 300 hits a point from the two test runs, one shuffle (RUNS="<test run of 4> <test run of 3>")
+	@test -n "$(RUNS)" || { echo 'usage: make audit-draw RUNS="<test run of 4> <test run of 3>"'; exit 2; }
+	$(PY) experiments/scripts/label_ablation.py audit-draw --dir "$(AUDIT_DIR)" --runs $(RUNS)
+
+audit-sheet: ## ADR-039 B: pass 1, the blind sheet of both points
+	$(PY) experiments/scripts/label_ablation.py audit-sheet --dir "$(AUDIT_DIR)"
+
+audit-lock: ## ADR-039 B: lock pass 1
+	$(PY) experiments/scripts/label_ablation.py audit-lock --dir "$(AUDIT_DIR)"
+
+audit-sheet2: ## ADR-039 B: pass 2, the entry MISS of each hit marked incorrect
+	$(PY) experiments/scripts/label_ablation.py audit-sheet2 --dir "$(AUDIT_DIR)"
+
+audit-lock2: ## ADR-039 B: lock pass 2
+	$(PY) experiments/scripts/label_ablation.py audit-lock2 --dir "$(AUDIT_DIR)"
+
+audit-score: ## ADR-039 B: hand a', Wilson 95 %, holds and certified into evidence/hand-audit.json and .txt
+	$(PY) experiments/scripts/label_ablation.py audit-score --dir "$(AUDIT_DIR)"
 
 # The raw archive (item 5.4, ADR-027). A run's raw/ and judge/ hold PQA text, so they are gitignored. `raw-archive`
 # writes one tar per run to $(RAW_ARCHIVE_DIR), outside the repository and never pushed, and the tracked hash list

@@ -344,7 +344,7 @@ step's Result.
 
 ## Phase 11 — ADR-039's code (added at build, 2026-11-30; runs before 3.6, so its hash enters the entry)
 
-- [ ] 11.1 Part A in `label_ablation.py`, as §3 D3: `floor-draw` (the 52 runs of `sweep-status IDS=1`, one row per
+- [x] 11.1 Part A in `label_ablation.py`, as §3 D3: `floor-draw` (the 52 runs of `sweep-status IDS=1`, one row per
   verdict key, 30 a family by `random.Random(39)` over sorted keys, refusal below 30, `identical` on a second draw),
   `floor-sheet`, `floor-lock`, `floor-refsheet` (the existing sheet, lock and refsheet code, items in key order) and
   `floor-score` (`evidence/floor-v2.json`: `hits`, `correction`, `v1_check`, `by_family`; counts and hashes only).
@@ -352,34 +352,34 @@ step's Result.
   - Files: `experiments/scripts/label_ablation.py`
   - Run: `python3 experiments/scripts/label_ablation.py --help`
   - Pass: lists the five new subcommands and the old ones
-  - Result:
-- [ ] 11.2 Part B in `label_ablation.py`: `audit-draw` (two test runs, 300 a run or all, one shuffle by seed 39),
+  - Result: added floor-draw, floor-sheet, floor-lock, floor-refsheet, floor-score to label_ablation.py (shared helpers `_lock_marks`, `_items_for`, `_write_numbered_sheet`; `write_sheet`/`write_refsheet` got a defaulted `title`); `--help` lists them and the old six. Choices: frame = TIER1/TIER2 hits with a product_id (as point_metrics' hits), one row per key over all runs (first run in sorted order gives the family); floor-lock only locks, floor-refsheet writes the second sheet (`make floor-v2-lock` runs both); floor-score writes the file, then stops (exit 1) if the correction is refused or consistent is false; dataset v2 paths via `--dataset`.
+- [x] 11.2 Part B in `label_ablation.py`: `audit-draw` (two test runs, 300 a run or all, one shuffle by seed 39),
   `audit-sheet`, `audit-lock`, `audit-sheet2` (each `incorrect` item's entry MISS through `entry_miss_request_id`),
   `audit-lock2`, `audit-score` (`evidence/hand-audit.json` and `.txt`: `n`, `k′`, hand a′, Wilson 95 %, `holds`,
   `certified`, lock times).
   - Files: `experiments/scripts/label_ablation.py`
   - Run: `python3 experiments/scripts/label_ablation.py --help`
   - Pass: lists the six new subcommands
-  - Result:
-- [ ] 11.3 Makefile: the eleven targets of §3 D3, writing sheets under the trail's `evidence/private/` (gitignored); and
+  - Result: added audit-draw, audit-sheet, audit-lock, audit-sheet2, audit-lock2, audit-score; `--help` lists them. Choices: n = hits marked correct or incorrect (unsure left out and counted); k' needs the MISS marked `correct` (unsure/incorrect not counted, both reported); one pass-2 item per distinct entry MISS; audit-lock2 also writes `lock2.json` (lock time and sha) so an empty pass 2 still has one; `holds` by integer test k*20 <= n.
+- [x] 11.3 Makefile: the eleven targets of §3 D3, writing sheets under the trail's `evidence/private/` (gitignored); and
   `FLOOR=` passed as `--floor` by `point-metrics`, `select-point` and `headline-b` (unset: the scripts' default, as
   today).
   - Files: `Makefile`
   - Run: `make help | grep -E 'floor-v2|audit-'` and `make -n select-point FLOOR=x RUNS=y`
   - Pass: eleven targets; the dry run shows `--floor x`
-  - Result:
-- [ ] 11.4 Tests on hand-made runs: `test_label_floor_v2.py` (the draw: 30 a family, the refusal, re-draw identical;
+  - Result: added floor-v2-draw|sheet|lock|refsheet|score and audit-draw|sheet|lock|sheet2|lock2|score; `FLOOR=` passes `--floor` in point-metrics, select-point and headline-b (unset: unchanged, dry runs checked); `make help` regex widened to `[a-z0-9-]+` so names with a digit show; `evidence/private/` is gitignored (checked).
+- [x] 11.4 Tests on hand-made runs: `test_label_floor_v2.py` (the draw: 30 a family, the refusal, re-draw identical;
   every sheet line from the allowed fields; the score against counts worked by hand; `v1_check`) and
   `test_label_audit.py` (300 or all; the shuffle hides the run; pass 2 with a rewritten `entry_id`; Wilson against
   3/300 and 12/300 from ADR-039; `holds` and `certified`). No existing test is edited.
   - Files: `experiments/tests/test_label_floor_v2.py`, `experiments/tests/test_label_audit.py`
   - Run: `DATASET_VERSION=v1 pytest experiments/tests/test_label_floor_v2.py experiments/tests/test_label_audit.py experiments/tests/test_label_ablation.py -q`
   - Pass: all pass; `test_label_ablation.py` unedited
-  - Result:
-- [ ] 11.5 Everything together.
+  - Result: added test_label_floor_v2.py (16) and test_label_audit.py (15), plus helper adr39_world.py (hand-made runs, no real data); 134 pass with test_label_ablation.py (103, unedited).
+- [x] 11.5 Everything together.
   - Run: `make lint && make test`
   - Pass: no FAIL; SKIPPED targets named
-  - Result:
+  - Result: `make lint` clean; `make test`: 143 + 1936 passed, no SKIPPED, no FAIL.
 
 ## Phase 12 — Part A, the `v2` floor (the author labels; runs after 5.2, before 6.1)
 

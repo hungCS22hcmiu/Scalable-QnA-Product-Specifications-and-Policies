@@ -328,6 +328,19 @@ rubric, lock and reference check (Entry 5), so the labels mean what item 5.2's m
 - **Order.** Code and tests before the green-rule entry, whose hashes include `label_ablation.py`. Part A between
   conditions 5 and 6. Part B after the test runs, before `make headline-b`; until both passes are locked, nobody
   reads a test run's point file.
+- **Choices made while building (Phase 11, 2026-11-30).**
+  - Floor frame: TIER1 and TIER2 hits with a `product_id`, as `point_metrics`' hits; configurations 1 and 2 add none.
+    One row per verdict key over all 52 runs; the first run in sorted order gives the family. The 52 expected ids
+    come from `sweep.done_ids` on the `v2` validation cells file.
+  - `floor-lock` only locks; `floor-refsheet` writes the second sheet; `make floor-v2-lock` runs both.
+    `floor-score` writes `floor-v2.json` first, then exits 1 ("STOP for the author") if the correction is refused or
+    `consistent` is false. `v1_check` reads `point_metrics.DEFAULT_FLOOR` unless `--v1-floor` is given.
+  - Audit: `n` = hits marked `correct` or `incorrect` (`unsure` left out and counted). `k′` = hits marked
+    `incorrect` whose entry MISS is marked `correct`; a MISS marked `incorrect` or `unsure` is not counted, and both
+    are reported. `holds` is the integer test `20·k′ ≤ n`; `certified` is Wilson upper ≤ 0.05.
+  - Pass 2 has one item per distinct entry MISS, keeping the pass-1 numbers in `hit_items`. `audit-lock2` also
+    writes `lock2.json`, so an empty pass 2 still has a lock time.
+  - `make help`'s pattern now allows digits (`[a-z0-9-]+`), so `floor-v2-*` is listed.
 
 Its silent failures (numbered after the list below):
 
