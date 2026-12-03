@@ -1,8 +1,10 @@
 # The LLM pipeline — one model, one slot, one fixed envelope
 
 **For:** the author, as a blueprint for a generation figure and an envelope figure, and for the supervisor.
-**Describes:** the code at commit `4c1affe` (14 Nov 2026). The decisions are ADR-003 (one slot), ADR-017 (no
-prompt cache) and ADR-029 (the prompt and the never-cached fallback, 13 Nov 2026). **About the numbers:** speeds and memory are from functional runs on `v1` at pressure 1–2. **None is
+**Describes:** the code at commit `4c1affe` (14 Nov 2026); the prompt and the fallback (§1 step 5, §2) at `e1b06a9`
+(29 Nov 2026). The decisions are ADR-003 (one slot), ADR-017 (no prompt cache), ADR-029 (the prompt and the
+never-cached fallback, 13 Nov 2026) and ADR-038 (each case stated, refusals kept apart from answers, 29 Nov 2026).
+**About the numbers:** speeds and memory are from functional runs on `v1` at pressure 1–2. **None is
 citable**; μ_gen is re-measured in Phase 7.
 
 **The message, in one sentence:** *every miss waits for the same single generation stream, on a model whose memory is
@@ -44,11 +46,12 @@ flowchart LR
    after it has read the whole prompt, up to about 2 s.
 4. Ollama hands the prompt to its **runner**, a `llama-server` process started with **one slot** (`-np 1`). A second
    request waits until the first one is finished.
-5. If the text holds `NO_ANSWER`, it is replaced by the fixed fallback sentence and `no_answer` is set (§2).
+5. `finalize()` removes every part of the text that refuses to answer. If no real answer is left, the text becomes the
+   fixed fallback sentence and `no_answer` is set (§2).
 6. The text comes back as **one** gRPC message, with the source chunk IDs, the epoch and `no_answer`, which the
    write-back uses.
 
-## 2. The prompt (ADR-029, since 13 Nov 2026)
+## 2. The prompt (ADR-029; changed by ADR-038 on 29 Nov 2026)
 
 The prompt has two parts. The **system text** (`generate._SYSTEM_PROMPT`) sets the rules:
 
@@ -62,12 +65,18 @@ Rules:
 - Never mention the facts, the context, a document, or where the information comes from.
 - Do not greet the shopper. Do not repeat the product's name.
 - Use the exact numbers and terms from the facts.
+- If the facts give different answers for different cases (for example new or renewed, opened or unopened), state each case briefly.
 - If the facts do not answer the question, reply with exactly: NO_ANSWER
 
 Example
 Facts: Unopened items can be returned within 30 days of delivery for a full refund.
 Question: I never opened the box. Can I still send it back?
 Answer: Yes. Unopened items can be returned within 30 days of delivery for a full refund.
+
+Example
+Facts: New items can be returned within 15 days. Renewed items can be returned within 60 days.
+Question: How long do I have to return it?
+Answer: New items within 15 days; renewed items within 60 days.
 ```
 
 The **user template** holds the chunks, in rank order, and the question:
@@ -90,18 +99,31 @@ answer reusable at all.
 - **Short answers that use the facts' own words.** The old prompt's answers often said "based on the context" or
   "according to the provided text". Those words tell a shopper nothing, and they lower the support gate's score on
   a right answer. On 120 seeded questions, such phrases fell from 88 answers to 23 (`make prompt-probe`, `citable:
-  no`, Entry 8).
+  no`, Entry 8; measured on the ADR-029 prompt, before ADR-038).
 - **No product name.** An answer that repeats the product's name cannot be reused for another product; this mattered
   for the scope arm (ADR-030), which is off.
-- **A sentinel instead of a free refusal.** "I don't know" in the model's own words cannot be told apart from an
-  answer. `NO_ANSWER` can. `finalize()` replaces any text that matches `\bno[ _]?answer\b`, in any case, with one
-  fixed sentence: *"Sorry, I don't have that detail for this product. Please check the product page or contact our
-  support team."* It fails closed: an answer that only mentions the words is replaced too. The gateway serves the
-  sentence and never caches it ([`write-back.md`](write-back.md) ⓪). On answerable questions the new prompt said
-  `NO_ANSWER` 6 times in 100, against the old prompt's "don't know" 10 times in 100 (probe, `citable: no`).
+- **State each case** (ADR-038). "What is the return window for this laptop?" retrieves two policies: new (30 days) and
+  renewed (90 days). The model sometimes read two answers as no answer, and refused a question the facts do answer.
+  The rule and the second example tell it to give both.
+- **A sentinel instead of a free refusal.** `NO_ANSWER` is easy to find in the text; "I don't know" in the model's own
+  words is not. The model still writes such refusals sometimes, so the check below looks for both.
+
+**How a refusal is handled** (`finalize()`, ADR-038). The text is split into clauses, after `.`, `!`, `?`, `;` or a line
+break. Every clause that refuses is dropped: one that holds the sentinel, in any case, or a refusal in the model's own
+words ("the facts do not mention …", "is not provided"). Then:
+- **Something real is left** (at least three words): it is served as the answer, and can be cached.
+- **Nothing real is left:** the customer gets one fixed sentence, *"Sorry, I don't have that detail for this product.
+  Please check the product page or contact our support team."* The gateway serves it and never caches it
+  ([`write-back.md`](write-back.md) ⓪).
+
+**How often it refuses** (functional checks, `citable: no`). On answerable questions, the ADR-029 prompt said `NO_ANSWER`
+6 times in 100, against the old prompt's "don't know" 10 times in 100. ADR-038 was checked on small sets: on 20
+questions with no answer in the facts, correct refusals rose from 8 to 13, so the model still answers some questions
+it should refuse.
 
 **Pinned.** `generate.prompt_sha256()` is the sha256 of the system text, a zero byte and the template
-(`7a6acf97…`). A test pins it, and every run manifest records it. **The old one-part prompt lives on only in the
+(`dd51a127…`; `7a6acf97…` before ADR-038). A test pins it, and every run manifest records it. Answers generated under
+the two hashes do not pool. **The old one-part prompt lives on only in the
 reference writer** (`experiments/judge/reference-prompt-v1.txt`, ADR-023), so the judge's references did not change
 when the served prompt did ([`Judge and noise floor.md`](../Evaluation/Judge%20and%20noise%20floor.md)).
 

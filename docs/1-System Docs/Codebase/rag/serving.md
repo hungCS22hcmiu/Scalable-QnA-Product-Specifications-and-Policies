@@ -1,9 +1,9 @@
 # `rag/src/rag/` — serving: the gRPC server, retrieval and generation
 
-**Describes:** commit `4c1affe` (14 Nov 2026). Since 30 Oct: retrieval keeps the product's category and own chunks
-(ADR-020, ADR-021), a cancelled `Answer` stops its Ollama request (F-L), the server shuts down with a grace, and the
-prompt and the NO_ANSWER fallback changed (ADR-029). **Files:** `server.py` (160 lines), `retrieve.py` (319),
-`generate.py` (146), `cli.py` (38). Governing contract: `interfaces.md` §B; the schema is `contracts/rag/v1/rag.proto`.
+**Describes:** commit `e1b06a9` (29 Nov 2026). Since 30 Oct: retrieval keeps the product's category and own chunks
+(ADR-020, ADR-021), a cancelled `Answer` stops its Ollama request (F-L), the server shuts down with a grace, the
+prompt and the fallback changed (ADR-029, ADR-038), and a question is embedded once (ADR-037). **Files:** `server.py`
+(182 lines), `retrieve.py` (347), `generate.py` (190), `cli.py` (38). Governing contract: `interfaces.md` §B; the schema is `contracts/rag/v1/rag.proto`.
 
 ## 1. Purpose
 
@@ -23,20 +23,21 @@ generation) and **`Answer`** (generate an answer from chunks). It is the only pl
 
 **`RagServicer.Retrieve`**:
 1. **Read the epoch first**, before any chunk text (order rule 1). This value is stamped on the response.
-2. `retrieve.retrieve(query, top_k or TOP_K, product_id)`.
+2. `retrieve.retrieve(query, top_k or TOP_K, product_id)`, with the gateway's query vector when the request carries one
+   (`query_embedding`, ADR-037). **`_vector`** refuses a vector that is not 768 long with `INVALID_ARGUMENT`.
 3. Return `chunk_ids`, `scores` and `texts` **built from one list**, so `texts[i]` is the text of `chunk_ids[i]`
    (proved against Redis by `make seam-check`).
 
 **`RagServicer.Answer`**:
 1. Read the epoch first.
 2. If the gateway sent `retrieved_chunk_ids`, **fetch exactly those** (`fetch_by_ids`) instead of retrieving again;
-   else retrieve, scoped by `product_id`.
+   else retrieve, scoped by `product_id`, with the request's vector if there is one.
 3. `generate.generate(query, chunks)`, inside `generate.stop_when(stop)`, where `stop` is the event
    **`_stop_on_rpc_end(context)`** sets when the RPC ends (`context.add_callback`). If the gateway cancels the call (its
    client left), `generate` closes its Ollama request and raises `Cancelled`, and **no chunk is sent**: there is no
    answer, not even a partial one (F-L, closed 10 Nov 2026).
-4. **`generate.finalize(text)`**: if the text holds the sentinel `NO_ANSWER`, it is replaced by the fixed fallback
-   sentence and `no_answer` is set (ADR-029).
+4. **`generate.finalize(text)`** drops the parts of the text that refuse. If no real answer is left, the text becomes
+   the fixed fallback sentence and `no_answer` is set (ADR-029, ADR-038).
 5. Yield **one** terminal chunk (`done = true`) with the text, the source chunk IDs, the model ID, the epoch and
    `no_answer`. Streaming per token was dropped from scope.
 
@@ -69,7 +70,8 @@ which fires its callback, so its Ollama request is closed too. A second signal e
      `_swap_foreign_policies` replaces each foreign one with the best unused one of this category. The number of
      policy chunks stays the same.
 
-   Each filtered search embeds the question again (LlamaIndex), which item 7.0's "embed once" work must keep in mind.
+   All these searches share **one `QueryBundle`**, so the question is embedded at most once, and not at all when the
+   gateway sent its vector (ADR-037). A search given the bare text would embed it again, with no error.
    `RETRIEVAL_VERSION = "adr-021"` (`config.py`) names this behaviour in every run manifest.
 
 **`fetch_by_ids(chunk_ids)`** loads chunks the gateway already retrieved, **keeping its rank order** (generation is
@@ -89,14 +91,19 @@ timeout) and polls the stop event; when it is set, it cancels the task, which cl
 Ollama stops generating, and raises **`Cancelled`**. **`stop_when(event)`** hands the event to `generate` through a
 context variable.
 
-**The prompt** (ADR-029) is two parts: `_SYSTEM_PROMPT` (one or two short sentences, start with the answer, never
-mention the facts or the context, no greeting, do not repeat the product's name, use the exact numbers and terms, and
-reply exactly `NO_ANSWER` when the facts do not answer; one example) and `_PROMPT_TEMPLATE`
+**The prompt** (ADR-029, ADR-038) is two parts: `_SYSTEM_PROMPT` (one or two short sentences, start with the answer, never
+mention the facts or the context, no greeting, do not repeat the product's name, use the exact numbers and terms,
+state each case when the facts give several, and reply exactly `NO_ANSWER` when the facts do not answer; two examples)
+and `_PROMPT_TEMPLATE`
 (`"Facts:\n{context}\n\nQuestion: {query}\nAnswer:"`, the chunks joined by blank lines). The full text is in
 [`Pipelines/LLM.md`](../../Pipelines/LLM.md) §2. **`prompt_sha256()`** hashes the system text, a NUL byte and the
-template; every run manifest records it. **`finalize(text)`** returns `(FALLBACK_ANSWER, True)` when
-`_NO_ANSWER_RE` (`\bno[ _]?answer\b`, any case) matches anywhere, else `(text, False)`: fail-closed, so the sentinel
-never reaches a customer. The old one-part template lives on only in `experiments/judge/reference-prompt-v1.txt`,
+template; every run manifest records it.
+
+**`finalize(text)`** returns the text unchanged when nothing in it refuses. Otherwise it drops every clause that matches
+`_NO_ANSWER_RE` (the sentinel, `\bno[ _]?answer\b`, any case) or `_SELF_REFUSAL_RE` (a refusal in the model's own words).
+If at least three words are left, it returns `(what is left, False)`; if not, `(FALLBACK_ANSWER, True)`. So the sentinel
+never reaches a customer. `_SELF_REFUSAL_RE` is wide on purpose: a real answer caught by it costs one fallback sentence,
+and a missed refusal costs a cache entry. The old one-part template lives on only in `experiments/judge/reference-prompt-v1.txt`,
 for the reference writer.
 
 ### `cli.py`
@@ -125,6 +132,8 @@ the early weeks.
 | `test_retrieve_own_chunks.py` (7) | ADR-021: the refill runs only for a policy-free retrieval, in score order, and never moves a policy slot |
 | `test_retrieve_category.py` (9) | ADR-020: a foreign-category policy chunk is swapped for one of this category; the policy count stays the same |
 | `test_generate_prompt.py` (6) | ADR-029: the pinned prompt hash, the request body, the sentinel in any form becomes the fallback |
+| `test_generate_refusals.py` (4) | ADR-038: a real answer survives a refusing clause; an own-words refusal becomes the fallback; a plain "No, …" answer is kept |
+| `test_embed_once.py` (11) | ADR-037: one embedding without a vector, none with it; both paths return the same chunks; a vector of the wrong length is refused |
 | `test_server_cancel.py` (6) | F-L: a cancelled `Answer` closes its Ollama request and sends no chunk; the request itself is unchanged |
 | `test_server_shutdown.py` (4) | SIGTERM and SIGINT: calls in flight finish, new RPCs are refused, the process exits 0 |
 
@@ -142,4 +151,4 @@ the early weeks.
 
 ## 7. Commit
 
-`4c1affe`.
+`e1b06a9`.

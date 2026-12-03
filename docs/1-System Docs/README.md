@@ -326,13 +326,13 @@ open beside the mechanism parts. Look up a term in `Redis-Data Structure.md` §1
 | 9 | [`Cache_Invalidation/Update set.md`](Cache_Invalidation/Update%20set.md) | The 20 edits that measure invalidation (RQ3) | `7c36acb` |
 | 10 | [`Pipelines/Corpus.md`](Pipelines/Corpus.md) | Where the corpus comes from; the gate G1–G5 | `7c36acb` (`v1` and `v2`) |
 | 11 | [`Pipelines/RAG.md`](Pipelines/RAG.md) | Chunking, the index, retrieval and its product scoping | `4c1affe` |
-| 12 | [`Pipelines/LLM.md`](Pipelines/LLM.md) | The model, its prompt, one slot, the memory envelope | `4c1affe` |
+| 12 | [`Pipelines/LLM.md`](Pipelines/LLM.md) | The model, its prompt, one slot, the memory envelope | `4c1affe`; §2 `e1b06a9` |
 | 13 | [`Pipelines/Workload.md`](Pipelines/Workload.md) | The questions, the strata, the split by cluster | `7c36acb` (`v1` and `v2`) |
 | 14 | [`Evaluation/README.md`](Evaluation/README.md) and [`Protocol timeline.md`](Evaluation/Protocol%20timeline.md) | Start of the measurement part: claim → number → runs → rule; the order of the protocol and a worked run | ADR-039 (30 Nov) |
 | 14a | [`Evaluation/Run pipeline.md`](Evaluation/Run%20pipeline.md) | How a run becomes a number and a figure | `4c1affe` |
 | 15 | [`Evaluation/Judge and noise floor.md`](Evaluation/Judge%20and%20noise%20floor.md) | The judge, its references, its measured error, the correction and δ; the `v2` floor and the hand audit | `4c1affe`; §6b ADR-039 |
 | 16 | [`Evaluation/Metrics explained.md`](Evaluation/Metrics%20explained.md) | The 21 metrics in plain words, and how capacity is measured in Phase 7 | `4c1affe` |
-| 17 | [`Codebase/`](Codebase/README.md) | One doc per package, to read beside the code | `4c1affe`; `httpapi`, `cmd-gateway`, `cache`, `reuse`, `telemetry`, `deps` and `data-build` `7c36acb` |
+| 17 | [`Codebase/`](Codebase/README.md) | One doc per package, to read beside the code | `4c1affe`; `httpapi`, `cmd-gateway`, `cache`, `reuse`, `telemetry`, `deps` and `data-build` `7c36acb`; `serving` `e1b06a9` |
 | — | `docs/learning/defence-qa.md` | Likely examiner questions with short answers. **Private:** gitignored, so it is not linked here | written 14 Nov; update as results arrive |
 
 ## 13. Rules for writing these files

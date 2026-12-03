@@ -136,7 +136,7 @@ export default function Chat({ product, known, onChip }) {
           value={question}
           onChange={(e) => setQuestion(e.target.value.slice(0, MAX_QUESTION))}
           maxLength={MAX_QUESTION}
-          placeholder="Ask about this product…"
+          placeholder="Ask a full question…"
           autoComplete="off"
           aria-describedby="question-count"
         />
