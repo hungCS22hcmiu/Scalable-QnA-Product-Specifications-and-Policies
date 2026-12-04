@@ -171,8 +171,8 @@ Two-tier cache in front of a RAG pipeline, decoupled by language and responsibil
   the frozen workload's distinct-query count, and the **gateway** enforces it — Redis evicts
   nothing.
 - **Hardware envelope**: a single MacBook M1, 16 GB unified memory, **one generation slot**
-  (ADR-003: Ollama serves Qwen 3.5 at one slot whatever `OLLAMA_NUM_PARALLEL` requests, so the old
-  "frozen at 4" was never served), with `num_ctx = 8192`, Ollama **0.33.2** and the weights blob
+  (ADR-003; since ADR-041 Ollama obeys `OLLAMA_NUM_PARALLEL`, which `make ollama-env` sets to 1; Phase 7's
+  count is item 7.0b), with `num_ctx = 8192`, Ollama **0.40.19** and the weights blob
   pinned, all verified against the live runner by `make env-check`. μ_gen ≈ 28.2 tok/s is a
   one-slot **planning figure** until Phase 7 re-measures it. **Ollama.app auto-update stays off**,
   and the Ollama app is not used during a run. This machine also runs unrelated projects, so the real ceiling is

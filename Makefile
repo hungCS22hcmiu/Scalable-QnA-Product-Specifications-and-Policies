@@ -22,19 +22,19 @@ export PATH := $(PATH):$(shell $(PY) -m site --user-base)/bin
 # The frozen generation envelope (ADR-003). One block: env-check verifies all three against the
 # LIVE runner, and every recipe inherits them.
 #
-# OLLAMA_NUM_PARALLEL is the slot count the runner ACTUALLY SERVES, not a request to Ollama.
-# Ollama 0.33.2 runs the qwen35 architecture at one slot whatever is requested (finding F1), and
-# the launchd pin that requested 4 was removed (ADR-003, A2). The consumer of this export is the
-# gateway, which reads it as its admission permit count when launched through make
-# (gateway/cmd/gateway/main.go). The pool it sizes bounds queueing delay, not memory.
+# OLLAMA_NUM_PARALLEL is the slot count the runner ACTUALLY SERVES. Since Ollama 0.40.19 (ADR-041) the
+# server obeys it for Qwen 3.5 (0.33.2 served one slot whatever was requested, finding F1), so it has two
+# consumers that must agree: Ollama.app, through `make ollama-env`, and the gateway, which reads it as its
+# admission permit count when launched through make (gateway/cmd/gateway/main.go). env-check reads the
+# real count from the live runner. One slot for Phase 6; Phase 7's count is item 7.0b.
 export OLLAMA_NUM_PARALLEL := 1
-# The server build and the weights are part of the envelope too: the one-slot rule is a
-# version-specific scheduler rule (Ollama.app auto-updated 0.32.13 -> 0.33.2 unattended on
-# 2026-09-01; auto-update is now off), and `ollama pull` can re-point a tag at new weights.
-OLLAMA_VERSION := 0.33.2
+# The server build and the weights are part of the envelope too: how many slots a model gets depends on
+# the version (Ollama.app auto-updated 0.32.13 -> 0.33.2 unattended on 2026-09-01; auto-update is now
+# off), and `ollama pull` can re-point a tag at new weights. Phases 6 and 7 both run on this version.
+OLLAMA_VERSION := 0.40.19
 LLM_BLOB := sha256-7a3a8d55382135a773916fd7c35044b2a2a3a7b8dee788095d70f122e6d8f520
 
-# llama-server's prompt cache and context checkpoints, both off (ADR-017). Ollama 0.33.2 starts the
+# llama-server's prompt cache and context checkpoints, both off (ADR-017). Ollama starts the
 # runner with no --cache-ram, so the cache is on at 8192 MiB and keeps a copy of every prompt in
 # RAM. `make ollama-env` sets them as LLAMA_ARG_CACHE_RAM / LLAMA_ARG_CTX_CHECKPOINTS in
 # Ollama.app's environment, and env-check reads them back from the live runner. NOT exported and
@@ -109,9 +109,10 @@ env-check: ## Verify the frozen envelope and the runner's prompt cache (ADR-003,
 # the model server. The app is relaunched through `env -i`: a plain `open` hands the caller's whole
 # environment to the app, and every runner would inherit it (design F1). With `env -i` only launchd's
 # environment arrives, and the two variables come with it.
-ollama-env: ## Turn off llama-server's prompt cache for Ollama.app and restart it (ADR-017). After every reboot; never during a run
+ollama-env: ## Set Ollama.app's slot count and turn off its prompt cache, then restart it (ADR-017, ADR-041). After every reboot; never during a run
 	launchctl setenv LLAMA_ARG_CACHE_RAM $(RUNNER_CACHE_RAM)
 	launchctl setenv LLAMA_ARG_CTX_CHECKPOINTS $(RUNNER_CTX_CHECKPOINTS)
+	launchctl setenv OLLAMA_NUM_PARALLEL $(OLLAMA_NUM_PARALLEL)
 	@pkill -TERM -x Ollama || true
 	@for i in $$(seq 1 30); do pgrep -f -x '.*/ollama serve' >/dev/null || break; sleep 1; done; \
 	 if pgrep -f -x '.*/ollama serve' >/dev/null; then \
@@ -122,7 +123,8 @@ ollama-env: ## Turn off llama-server's prompt cache for Ollama.app and restart i
 	 curl -sf -m 2 http://localhost:11434/api/version >/dev/null || { \
 	   echo "FAIL — Ollama did not answer /api/version within 60 s"; exit 1; }
 	@pid=$$(pgrep -f -x '.*/ollama serve' | head -1); \
-	 echo "  ollama serve pid $$pid, LLAMA_ARG_* in its environment:"; \
+	 echo "  ollama serve pid $$pid, LLAMA_ARG_* and OLLAMA_NUM_PARALLEL in its environment:"; \
+	 ps eww -o command= -p "$$pid" | tr ' ' '\n' | grep -E '^OLLAMA_NUM_PARALLEL='; \
 	 ps eww -o command= -p "$$pid" | tr ' ' '\n' | grep -E '^LLAMA_ARG_[A-Z_]*=' \
 	   || { echo "FAIL — no LLAMA_ARG_* variable reached ollama serve"; exit 1; }
 	@echo "  now run make env-check"

@@ -687,8 +687,7 @@ func main() {
 
 	// Admission control. The permit count is the frozen generation slot count (ADR-003): the slots
 	// the model runner ACTUALLY serves, which `make env-check` verifies against the live runner.
-	// Ollama 0.33.2 serves the qwen35 architecture at one slot whatever is requested (finding F1),
-	// so the frozen value is 1. It arrives as OLLAMA_NUM_PARALLEL, exported by the Makefile's
+	// The frozen value is 1 (Phase 7's count is item 7.0b). It arrives as OLLAMA_NUM_PARALLEL, exported by the Makefile's
 	// envelope block, and the fallback matches it for a gateway launched outside make.
 	//
 	// The permits must equal the served slots: any surplus queues INSIDE Ollama, where this

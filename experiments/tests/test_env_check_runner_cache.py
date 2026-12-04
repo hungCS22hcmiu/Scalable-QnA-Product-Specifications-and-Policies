@@ -113,7 +113,7 @@ def _fake_rag(monkeypatch, base="http://localhost:11434"):
 
 def _observed():
     return env_check.Observed(
-        version="0.33.2",
+        version="0.40.19",
         server_pid=SERVER,
         runner_pid=RUNNER_PID,
         show_blob=LLM_BLOB,

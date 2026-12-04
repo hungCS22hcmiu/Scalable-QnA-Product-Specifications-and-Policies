@@ -29,7 +29,7 @@ and checked for seven weeks while Ollama served one slot. It loads both models (
 | :--- | :--- |
 | slot count (1) | the runner's argv (`-np`) **and** its own `/props` (`total_slots`) |
 | `num_ctx` (8192) | argv `-c` = num_ctx × slots, and `/props` per-slot `n_ctx` |
-| Ollama version (0.33.2) | the server's `/api/version` |
+| Ollama version (0.40.19) | the server's `/api/version` |
 | the LLM weights blob | the tag's `FROM` blob, the runner's `--model`, and `/props` `model_path` |
 | prompt cache off (ADR-017) | argv `--cache-ram`, else `LLAMA_ARG_CACHE_RAM` in the runner's environment (`ps eww`); unset fails |
 | context checkpoints off (ADR-017) | argv `--ctx-checkpoints`, else `LLAMA_ARG_CTX_CHECKPOINTS`; unset fails |

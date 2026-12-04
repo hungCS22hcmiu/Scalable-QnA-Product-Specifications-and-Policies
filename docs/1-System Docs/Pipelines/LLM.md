@@ -22,7 +22,7 @@ flowchart LR
         E1["read the epoch"] --> F1["fetch the 5 chunk texts"]
         F1 --> PR["build the prompt<br/>(system text + template, §2)"]
     end
-    subgraph O["Ollama 0.33.2 (native on the host, with the GPU)"]
+    subgraph O["Ollama 0.40.19 (native on the host, with the GPU)"]
         direction TB
         SV["ollama server"] --> RN["llama-server runner<br/>Qwen 3.5 2B q4_K_M<br/>-np 1 (one slot) · -c 8192<br/>prompt cache OFF · checkpoints OFF"]
     end
@@ -129,9 +129,11 @@ when the served prompt did ([`Judge and noise floor.md`](../Evaluation/Judge%20a
 
 ## 3. Why one slot, and what it means
 
-- **Ollama 0.33.2 refuses parallel requests for Qwen 3.5's architecture** (a hybrid with Gated DeltaNet in three of
-  every four layers) and starts the runner at one slot whatever `OLLAMA_NUM_PARALLEL` asks. The old frozen value of 4
+- **Ollama 0.33.2 refused parallel requests for Qwen 3.5's architecture** (a hybrid with Gated DeltaNet in three of
+  every four layers) and started the runner at one slot whatever `OLLAMA_NUM_PARALLEL` asked. The old frozen value of 4
   **was never served** (finding F1, ADR-003).
+- **Ollama 0.40.19, used since 4 Dec 2026 (ADR-041), can serve more.** The study stays at one slot; item 7.0b decides
+  Phase 7's count.
 - So the gateway grants **one permit**, and `make env-check` checks the live runner's slot count.
 - **Consequence:** capacity is set by this one stream and the hit rate (`λ_max = min(μ_gen/(1 − h), μ_hit/h)`). The
   cache is the only way to serve more questions on this machine.
@@ -172,13 +174,13 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    A["after every reboot:<br/>make ollama-env"] --> B["make env-check<br/>slots = 1 · num_ctx 8192 · Ollama 0.33.2<br/>weights blob · cache 0 · checkpoints 0"]
+    A["after every reboot:<br/>make ollama-env"] --> B["make env-check<br/>slots = 1 · num_ctx 8192 · Ollama 0.40.19<br/>weights blob · cache 0 · checkpoints 0"]
     B --> C{"pressure level"}
     C -- "1 green" --> D["run"]
     C -- "2 or 4" --> E["close apps, check again<br/>(a citable run is discarded)"]
 ```
 
-`make ollama-env` sets the two variables in Ollama.app's environment and restarts it. `make env-check` reads the
+`make ollama-env` sets the slot count and these two variables in Ollama.app's environment and restarts it. `make env-check` reads the
 **live runner** (its command line and its own `/props`), never the requested values, and fails closed. The Ollama app
 itself is not used during a run, and its auto-update stays off.
 

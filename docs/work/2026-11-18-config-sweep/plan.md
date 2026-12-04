@@ -175,8 +175,8 @@ Resumed 2026-12-04: 7.0a is done (ADR-040), and this is the active task again. S
   MIXED description of §3 D2 (its data, the three things printed at each τ, on minus off in points, validation only,
   decides nothing), with the sha256 of `headline_b.py`, which prints it; ADR-039's two parts as §3 D3 builds them (Part
   A's frame, 150 = 5 × 30, the unconditional rule and its stop; Part B's two points, 300 a point, the two passes, the
-  blind shuffle, the two words; seed 39), with the sha256 of `label_ablation.py`; and that the served prompt is ADR-038's
-  (`dd51a127…`). It cites Entries 5, 10, 11 and 20, ADR-016, ADR-038 and ADR-039, and edits none. Counts and hashes only.
+  blind shuffle, the two words; seed 39), with the sha256 of `label_ablation.py`; that the served prompt is ADR-038's
+  (`dd51a127…`); and that every cell runs on Ollama 0.40.19 (ADR-041). It cites Entries 5, 10, 11 and 20, ADR-016, ADR-038 and ADR-039, and edits none. Counts and hashes only.
   Runs after Phase 11.
   - Files: `docs/preregistration.md`
   - Run: `shasum -a 256 experiments/sweep/cells-v2-validation.json experiments/scripts/sweep.py experiments/scripts/run_manifest.py experiments/scripts/headline_b.py experiments/scripts/label_ablation.py`
@@ -423,3 +423,30 @@ Resumed 2026-12-04: 7.0a is done (ADR-040), and this is the active task again. S
   - Run: `make audit-lock2 && make audit-score`
   - Pass: `evidence/hand-audit.txt` has both points with `n`, `k′`, hand a′, interval and word; `citable: yes`
   - Result:
+
+## Phase 14 — Ollama 0.40.19 (the author, 2026-12-04, ADR-041; the main session; runs before 3.4)
+
+- [x] 14.1 What the version changes, on isolated copies of both versions (port 11435; the installed app is not touched):
+  400 question vectors, the 997 chunk vectors, and 200 stored verdicts judged again. The stop rule was written before
+  the 0.40.19 verdicts were read: more than 10 of 200 flips, or any `UNPARSED`, is a **STOP** for the author.
+  - Pass: the numbers are in §3 D4
+  - citable: no
+  - Result: 0 of 200 verdicts flipped on both versions and none was `UNPARSED`; 997/997 chunk vectors identical; 381/400 question vectors identical (smallest cosine 0.99999931). Pressure 1–2.
+- [x] 14.2 Install the official release over the installed app: `Ollama-darwin.zip` v0.40.19, its sha256 equal to ADR-041's.
+  The old app and the app's settings file are kept until 14.4 passes.
+  - Pass: `/api/version` says 0.40.19; `auto_update_enabled` is 0
+  - Result: 2026-12-04: sha256 equal, signature valid, `/api/version` 0.40.19, `auto_update_enabled` 0, all 11 models listed. The app it replaced was 0.35.1, not 0.33.2.
+- [x] 14.3 The pin and the records: `OLLAMA_VERSION`; `make ollama-env` also sets `OLLAMA_NUM_PARALLEL` from the same
+  Makefile value the gateway reads; the live documents that name the version; ADR-041.
+  - Files: `Makefile`, `gateway/cmd/gateway/main.go` (a comment), `docs/decisions.md`, `docs/contracts/interfaces.md`,
+    `docs/super-plan.md`, `CLAUDE.md`, `docs/1-System Docs/`
+  - Result: done; `interfaces.md` is v0.44.
+- [x] 14.4 The live checks, pressure read first.
+  - Run: `make ollama-env`, `make env-check`, `make corpus-index-check`, `make corpus-verify`
+  - Pass: each exits 0 (`corpus-verify` may warn that the freeze was taken on 0.33.2); the runner's log says the prompt
+    cache and the context checkpoints are disabled
+  - citable: no
+  - Result: all four exit 0 (pressure 1 before, 2 after the models loaded); `corpus-verify` warned about the version, as expected; the log says both are disabled; a repeated prompt got no free prefill.
+- [x] 14.5 `make verify`.
+  - Pass: no FAIL; SKIPPED targets named
+  - Result: exit 0, 143 and 1,948 tests passed, nothing SKIPPED. The first run failed 2 tests in `test_env_check_runner_cache.py`; the author approved changing one line (design §4).

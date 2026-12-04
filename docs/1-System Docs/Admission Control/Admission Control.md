@@ -67,6 +67,9 @@ permits.
 with Gated DeltaNet in three of every four layers. It starts its runner with `-np 1` whatever is requested.
 Its log said so in 26 of 26 loads of the model. This was finding F1, confirmed on 4 Oct 2026.
 
+**Since 4 Dec 2026 the project runs Ollama 0.40.19** (ADR-041), which can serve more than one slot. The slot count
+is still one; item 7.0b decides it for Phase 7.
+
 **A surplus permit moves the queue into Ollama.** With four permits and one slot, three admitted requests
 wait inside Ollama, where the gateway can neither see nor shed them. Every shed rate would then describe the
 test harness, not the gateway. One permit is the only value where the gateway's count equals what the server

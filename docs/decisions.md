@@ -369,6 +369,8 @@ they are fixed at `super-plan.md` item 3.2.
 ### ADR-003 — The generation envelope serves one slot; the admission pool bounds queueing, not memory
 **Decided (frozen)** · 2026-10-04 · *`Makefile` envelope block, `experiments/scripts/env_check.py`, `gateway/cmd/gateway/main.go`, `admission/pool.go`, `interfaces.md` Versioning, `CLAUDE.md`, `README.md`, `super-plan.md`; trail `docs/work/2026-10-04-resolve-f1/`*
 
+**Amended by ADR-041 (2026-12-04): the frozen Ollama version is 0.40.19, not 0.33.2.** The slot count stays 1.
+
 The frozen generation slot count is **1**, meaning the slots the model runner actually serves, which
 `make env-check` verifies against the live runner. The gateway grants one admission permit. Ollama
 0.33.2 refuses parallel requests for the `qwen35` architecture (Qwen 3.5 is a hybrid, with Gated
@@ -3042,3 +3044,26 @@ docs/work/2026-11-18-config-sweep/ (`design.md` §3 D3)*
 - **Invalidates:** none — no sweep point exists. The seven runs in experiments/results/ stand (configuration 4, one question at
   a time, nothing coalesced, no epoch change). Two hold a call that the new limits would have cut, and stay as recorded; the
   rule covers runs made after this task.
+
+### ADR-041 — Phases 6 and 7 run on Ollama 0.40.19
+**Decided (frozen)** · 2026-12-04 · the author, in chat · *amends ADR-003 and ADR-017; super-plan.md items 6.2 and 7.0b; `Makefile`
+envelope block and `ollama-env`; `contracts/interfaces.md` v0.44; trail docs/work/2026-11-18-config-sweep/ (`design.md` §3 D4)*
+
+- **The frozen Ollama version is 0.40.19** (0.33.2 before), for every run of Phases 6 and 7. `make env-check` refuses any other.
+- **Why.** Phase 7 will probably test more than one generation slot. 0.33.2 serves Qwen 3.5 at one slot whatever is requested
+  (ADR-003), and 0.40.15 or later can serve more. One version for both phases means their results can be compared.
+- **Why now.** No sweep cell has run. After the first cell this change would void it.
+- **Unchanged:** one slot, `num_ctx` 8192, the weights blob, the prompt cache and the context checkpoints off, the embedding
+  model, the judge, the references and the corpus. Phase 7's slot count is item 7.0b's decision.
+- **The slot count must now be set.** Ollama obeys `OLLAMA_NUM_PARALLEL` for this model, so `make ollama-env` sets it from the
+  Makefile value the gateway also reads for its permits. This is machine-wide until the next reboot, so it also holds other
+  projects' models at one slot. Six server logs of earlier versions already ran at 1 with nothing set.
+- **Checked** (`citable: no`; the table is in the trail, §3 D4): the 997 chunk vectors are identical byte for byte; 381 of 400
+  question vectors are identical and the rest differ in the last digits; the judge gave the same verdict on 200 of 200 stored
+  answers; a repeated prompt gets no free prefill; memory stays flat.
+- **Not checked:** the quality of the generator's answers against 0.33.2. Every cell uses the new version.
+- **Restore artefact:** `Ollama-darwin.zip` v0.40.19, 232,385,746 bytes,
+  `sha256:86ece905ada3d389e182426a77ac7dc4311c654ce578810be1a7fdfa9b9a3ef0`,
+  `https://github.com/ollama/ollama/releases/download/v0.40.19/Ollama-darwin.zip`. Auto-update stays off.
+- **Invalidates:** none — no sweep point exists. The seven runs in experiments/results/ were made on 0.33.2 and stand as recorded;
+  their latencies do not pool with any later run.

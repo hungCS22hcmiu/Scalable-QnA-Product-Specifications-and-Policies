@@ -10,6 +10,7 @@ off; `check_test_run` dates a test run from `pressure.first_at`; cell ids are `<
 At the author's request (2026-11-29): §3 D2, a descriptive reading of MIXED that decides nothing; condition 10 gains it.
 At the author's decision (2026-11-30, ADR-039): §3 D3, a `v2` floor and a hand audit of the two headline points;
 conditions 6 and 10 read the `v2` floor; new conditions 11 and 12; §2 names the floor and the prompt of ADR-038.
+At the author's decision (2026-12-04, ADR-041): §3 D4, Ollama 0.40.19 for Phases 6 and 7, before any cell; §2 names it.
 Super-plan item: 6.2 — Five configurations at `mutation: off`, configuration 4 as three arms
 
 ## 1. Spec
@@ -98,7 +99,9 @@ Three pieces of code are needed first, because 52 runs of about 70 minutes each 
 
 **Frozen values touched.**
 
-- **None changed.** The sweep uses, as frozen: the τ grid and the 52 cells (Entry 10), the objective, H1 and the slice
+- **One changed, before any cell: the Ollama version, 0.33.2 → 0.40.19** (ADR-041, §3 D4). The slot count stays 1,
+  `num_ctx` 8192, the weights blob, the prompt cache and the checkpoints off.
+- **Every other value is unchanged.** The sweep uses, as frozen: the τ grid and the 52 cells (Entry 10), the objective, H1 and the slice
   rule (Entry 11, `select_point.py` `9d0b6dcd…`), a′ (Entry 9) and `point_metrics.py` (Entry 20, `dc63268f…`), δ 0.05,
   `τ_s` 0.6, the MIXED band, the judge `judge-v1`, the `v2` references, the capacities 346 and 344, and the generator.
 - **What "admissible" means grows by one rule (green pressure).** `select_point.py` reads `admissible` and is not
@@ -353,6 +356,29 @@ Its silent failures (numbered after the list below):
 15. **A family is thin** and the draw takes what is there: the floor then speaks for fewer configurations. The draw
     refuses below 30.
 
+### D4. Ollama 0.40.19 (added 2026-12-04, ADR-041)
+
+The author's decision: Phases 6 and 7 use one Ollama version, 0.40.19, because Phase 7 will probably test more than one
+slot and 0.33.2 cannot serve Qwen 3.5 at more than one. Phase 6 stays at one slot. ADR-041 holds the rule; this section
+holds what was checked. Everything here is `citable: no`.
+
+| Checked | 0.33.2 | 0.40.19 |
+| :--- | :--- | :--- |
+| 997 stored chunk vectors, embedded again (green) | 997 identical | 997 identical; the freeze's vector digest reproduces |
+| 400 stored question vectors, embedded again (yellow) | 400 identical | 381 identical; smallest cosine 0.99999931 |
+| 200 stored verdicts, judged again | 0 flips | 0 flips |
+| Runner memory, one slot | 3,030–3,070 MB at load (ADR-017) | 2,651 MB at load; 2,664 → 2,672 MB over 35 more prompts |
+
+- The largest change in the similarity of two questions was 0.00053, and no pair crossed τ 0.80, 0.85, 0.90 or 0.95.
+- The prompt cache and the checkpoints are off on the live runner: its log says so, and the same 698-token prompt sent
+  twice took 1.30 s of prefill both times.
+- **Nothing is made again:** not the corpus, the references, the judge or its labels. The `v2` floor (ADR-039) is
+  measured on the new version anyway.
+- **Not checked:** whether the generator's answers are as good as on 0.33.2. They are sampled, and every cell uses the
+  new version, so the configurations stay comparable.
+- **Silent failure:** the slot count set for Ollama and the gateway's permits differ. Both now come from one Makefile
+  value, and `make env-check` reads the served count.
+
 ### Commands
 
 `SPLIT` defaults to `validation`, and `CELLS` to `experiments/sweep/cells-v2-<split>.json`. Logs and point files go to
@@ -427,3 +453,9 @@ Loud ones: the gateway does not answer in 180 s; `replay` exits non-zero; the ju
 | 10 | `make headline-b` → `evidence/headline-b.txt`; `test_headline_b.py`: one case per row of the reading table, and the slice reading; `test_headline_b_mixed.py`: the D2 description, paired by τ |
 | 11 | `test_label_floor_v2.py`: draw (30 a family, refusal below 30, identical on re-draw), sheet fields, score against hand counts; `evidence/floor-v2.json`; the sha lines of `select-point.txt` and `headline-b.txt` |
 | 12 | `test_label_audit.py`: draw (300 or all), the shuffle, pass 2 through `entry_miss_request_id`, Wilson and the two words; `evidence/hand-audit.txt`; its lock times against `headline-b.txt`'s time |
+
+## 4. Findings
+
+- **An existing test changed, approved by the author (2026-12-04, in chat).** `test_env_check_runner_cache.py`, one line: the
+  fake server's version, 0.33.2 → 0.40.19. The test takes the pinned version from the Makefile, so the old value made two
+  tests fail after ADR-041. No assertion changed.
