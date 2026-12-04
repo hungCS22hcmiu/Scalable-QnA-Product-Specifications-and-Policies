@@ -1,0 +1,16 @@
+2026/12/04 17:27:05 gateway: request_id=06H415Z45KEEZD43ASXM4K16PG abandoned while generating: rpc error: code = Canceled desc = context canceled
+--- FAIL: TestALeaderThatLeavesDuringItsAnswerFailsNobody (0.01s)
+    leader_left_test.go:88: Ask("is the aurora kettle cordless"): status 502, want 200: generation failed: rpc error: code = Canceled desc = context canceled
+    leader_left_test.go:89: Ask("IS THE AURORA KETTLE CORDLESS??"): status 502, want 200: generation failed: rpc error: code = Canceled desc = context canceled
+    leader_left_test.go:91: Answer was called 1 time(s) for the kettle, want 2 (the leader's, and exactly one new run)
+2026/12/04 17:27:05 gateway: request_id=06H415Z46W3XCCQMYPAHJBB3JC abandoned while generating: context canceled
+2026/12/04 17:27:05 gateway: request_id=06H415Z4722T29RNDG1RWCV9SG abandoned while generating: context canceled
+2026/12/04 17:27:05 gateway: request_id=06H415Z473GRS2JJHJ323059QC abandoned while generating: context canceled
+2026/12/04 17:27:05 gateway: request_id=06H415Z46NYZP5RHYZXJC7WWWR cache=MISS t_tier1=1.208µs t_embed=1.308875ms t_search=1.25µs t_overlap=732.208µs
+--- FAIL: TestALeaderThatLeavesInTheQueueFailsNobody (0.01s)
+    leader_left_test.go:123: Ask("is the aurora kettle cordless"): nothing was written to a live client (an empty 200 on the wire)
+    leader_left_test.go:124: Ask("IS THE AURORA KETTLE CORDLESS??"): nothing was written to a live client (an empty 200 on the wire)
+    leader_left_test.go:126: Answer was called 0 time(s) for the kettle, want exactly 1 (the leader never reached Answer)
+FAIL
+FAIL	github.com/hung/thesis/gateway/internal/httpapi	0.595s
+FAIL

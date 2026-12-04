@@ -26,32 +26,63 @@ type call[T any] struct {
 	val  T
 	err  error
 
+	// epoch is the dataset epoch the leader retrieved under, 0 when it is unknown (the retrieval
+	// failed). Immutable after the call is created.
+	epoch uint64
+
 	// waiting counts callers that joined this execution instead of starting their own. It is
 	// guarded by Group.mu, and it is the raw signal for "generations avoided by coalescing" --
 	// a quantity distinct from cache hits and not derivable from them.
 	waiting int
 }
 
+// joins is the rule of DoAt: may a caller of epoch c join a running call of epoch r?
+// Two unknown epochs join each other. A known caller joins a run of the same or a newer epoch, because
+// that run read text at least as new as the caller's own retrieval. Anything else must not: an unknown
+// caller never joins a known run (and the reverse), and a caller that retrieved after an edit never
+// joins a run that started before it.
+func joins(r, c uint64) bool {
+	if r == 0 && c == 0 {
+		return true
+	}
+	return c > 0 && r >= c
+}
+
 // Do runs fn for key, or waits for an in-flight call with the same key and returns its result.
+// It is DoAt with an unknown epoch.
+func (g *Group[T]) Do(key string, fn func() (T, error)) (val T, err error, shared bool) {
+	return g.DoAt(key, 0, fn)
+}
+
+// DoAt runs fn for key, or waits for an in-flight call with the same key and returns its result.
 // shared reports whether this caller waited on someone else's execution rather than running fn --
 // it is what lets a run count generations avoided by coalescing separately from cache hits.
 //
-// ⚠️ fn runs under the LEADER's context, so a leader that is cancelled fails every follower.
-// This matches golang.org/x/sync/singleflight and is the reason to keep the shared work short of
-// anything a client timeout should not abort. Followers do not re-elect a new leader.
-func (g *Group[T]) Do(key string, fn func() (T, error)) (val T, err error, shared bool) {
+// epoch is the dataset epoch the caller retrieved under. A caller joins a running call only when
+// joins(running, caller) holds (see joins). A caller with a known epoch that cannot join takes over
+// the key: later callers meet it, and the old call's end does not delete the new key (release). A caller
+// with an unknown epoch that cannot join runs alone and does not take the key.
+//
+// fn runs under the LEADER's context, so a leader that is cancelled fails every follower. This matches
+// golang.org/x/sync/singleflight. The group does not choose a new leader itself: the handler calls
+// DoAt again in a loop when the error says the leader's client left (finding F-D), and the first
+// caller of the next round leads while the others share.
+func (g *Group[T]) DoAt(key string, epoch uint64, fn func() (T, error)) (val T, err error, shared bool) {
 	g.mu.Lock()
-	if c, ok := g.m[key]; ok {
-		c.waiting++
+	running, taken := g.m[key]
+	if taken && joins(running.epoch, epoch) {
+		running.waiting++
 		g.mu.Unlock()
-		<-c.done
-		return c.val, c.err, true
+		<-running.done
+		return running.val, running.err, true
 	}
-	c := &call[T]{done: make(chan struct{})}
+	c := &call[T]{done: make(chan struct{}), epoch: epoch}
 	if g.m == nil {
 		g.m = make(map[string]*call[T])
 	}
-	g.m[key] = c
+	if !taken || epoch > 0 {
+		g.m[key] = c
+	}
 	g.mu.Unlock()
 
 	// The key is removed BEFORE the waiters are released. Releasing first would let a waiter
@@ -76,9 +107,14 @@ func (g *Group[T]) Do(key string, fn func() (T, error)) (val T, err error, share
 // release removes the key BEFORE waking the waiters. Waking first would let a waiter re-issue the
 // same key, find the finished call still in the map, and block on a channel that is already
 // closed -- returning that one stale result to every future caller of the key.
+//
+// It deletes the key only if the key still points to THIS call: a newer caller may have taken the
+// key over, and an unknown-epoch caller that ran alone never held it.
 func (g *Group[T]) release(key string, c *call[T]) {
 	g.mu.Lock()
-	delete(g.m, key)
+	if g.m[key] == c {
+		delete(g.m, key)
+	}
 	g.mu.Unlock()
 	close(c.done)
 }

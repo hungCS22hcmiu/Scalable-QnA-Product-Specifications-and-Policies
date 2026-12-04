@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Record is interfaces.md H's JSONL schema, field for field. Pointers are the fields the schema
@@ -61,6 +62,24 @@ type Record struct {
 	// the M15 join uses to accept only write-disabled runs. A plain string, and WITHOUT omitempty: no key
 	// reads as "on" in an old log, so a record that lost the key would read as the wrong thing.
 	CacheWrites string `json:"cache_writes"`
+
+	// SIC is semantic in-flight coalescing's arm, "on" or "off" (interfaces.md H v0.43, item 7.0a), on EVERY
+	// record, written by the handler from its one SIC field. WITHOUT omitempty: no key reads as "off" in an
+	// old log, so a record that lost the key when it was empty would read as the wrong thing. A plain string
+	// so this package keeps importing nothing from the repository.
+	SIC string `json:"sic"`
+	// SICOutcome says how a request that waited for a similar running question ended: "reused", "alone",
+	// "timeout" or "left". Present only then. A TIER2_HIT with an outcome holds waiting time, so a hit-latency figure keeps only the
+	// records with none (design.md D3).
+	SICOutcome string `json:"sic_outcome,omitempty"`
+	// SICWaitMS is every wait of this request for a similar running question, added together. Present only
+	// if the request waited.
+	SICWaitMS *float64 `json:"sic_wait_ms,omitempty"`
+	// Timeouts names the time limits that ran out for this request: "embed", "retrieve" or "answer"
+	// (interfaces.md H run rule 13). Present only if one did. A run with any such record is not admissible:
+	// a timed-out embedding looks like a normal miss and lowers the hit rate with no error. A SIC wait that
+	// runs out is only marked in SICOutcome, never here.
+	Timeouts []string `json:"timeouts,omitempty"`
 
 	QueryRaw        string  `json:"query_raw"`
 	QueryNormalized string  `json:"query_normalized"`
@@ -190,6 +209,10 @@ type Logger struct {
 	// before the enqueue, so a marked record that a full buffer then drops is still counted.
 	tier2SearchFailures atomic.Int64
 
+	// timeLimitRecords counts records with Timeouts set (run rule 13), counted in Log before the enqueue
+	// for the same reason.
+	timeLimitRecords atomic.Int64
+
 	// Seams for the tests, set after Open and before the first Log. They default to the os calls.
 	createTemp func(dir, pattern string) (*os.File, error)
 	linkFile   func(oldname, newname string) error
@@ -265,6 +288,9 @@ func (l *Logger) Log(r Record) {
 	}
 	if r.Tier2SearchFailed {
 		l.tier2SearchFailures.Add(1)
+	}
+	if len(r.Timeouts) > 0 {
+		l.timeLimitRecords.Add(1)
 	}
 	select {
 	case l.ch <- r:
@@ -428,4 +454,35 @@ func (l *Logger) Tier2SearchFailures() int64 {
 		return 0
 	}
 	return l.tier2SearchFailures.Load()
+}
+
+// TimeLimitRecords reports records marked with a time limit that ran out (interfaces.md H run rule 13). A
+// nonzero count makes the run inadmissible: the request went on as a normal miss and looks like one.
+func (l *Logger) TimeLimitRecords() int64 {
+	if l == nil {
+		return 0
+	}
+	return l.timeLimitRecords.Load()
+}
+
+// AddSICWait records one wait of the request for a similar running question: it sets the outcome of the
+// wait and adds its duration to sic_wait_ms.
+func (r *Record) AddSICWait(outcome string, waited time.Duration) {
+	r.SICOutcome = outcome
+	total := float64(waited.Microseconds()) / 1000
+	if r.SICWaitMS != nil {
+		total += *r.SICWaitMS
+	}
+	r.SICWaitMS = &total
+}
+
+// AddTimeout marks that the named time limit ran out for this request. A name already present is not added
+// twice.
+func (r *Record) AddTimeout(name string) {
+	for _, have := range r.Timeouts {
+		if have == name {
+			return
+		}
+	}
+	r.Timeouts = append(r.Timeouts, name)
 }

@@ -1,0 +1,10 @@
+2026/12/04 17:26:40 gateway: request_id=06H415W0VHW666HQ9YZJSX7FG8 cache=MISS t_tier1=1.458µs t_embed=938.125µs t_search=542ns t_overlap=1.063042ms
+2026/12/04 17:26:40 gateway: request_id=06H415W0VWF50KWRZB1A8Y6NCW cache=MISS t_tier1=1.125µs t_embed=257.208µs t_search=417ns t_overlap=135.208µs
+--- FAIL: TestSameWordsAfterAnEditGetTheNewText (0.01s)
+    coalesce_epoch_test.go:63: Answer was called 1 time(s), want 2: a request that retrieved after the edit must run its own generation
+    coalesce_epoch_test.go:69: second request got "a brushed steel body and an automatic shutoff switch", want the new text "an automatic shutoff switch"
+2026/12/04 17:26:40 gateway: request_id=06H415W0WE34H0JE82Y8NXD46C cache=MISS t_tier1=1.125µs t_embed=394.333µs t_search=1.166µs t_overlap=396.459µs
+2026/12/04 17:26:40 gateway: request_id=06H415W0WKH9R3WDW3XMMJFXQ8 cache=MISS t_tier1=834ns t_embed=173.875µs t_search=292ns t_overlap=81.458µs
+FAIL
+FAIL	github.com/hung/thesis/gateway/internal/httpapi	0.739s
+FAIL

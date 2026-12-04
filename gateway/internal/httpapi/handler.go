@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -183,6 +184,20 @@ type Handler struct {
 	// the gateway must start and serve /ask whether or not a corpus index exists.
 	Catalog *catalog.Catalog
 
+	// Limits are the time limits of item 7.0a (limits.go): embedding, retrieval, one generation, and a SIC
+	// follower's waits. Zero means no limit, so a Handler built as a struct literal runs today's path. Set
+	// once, in main, from limitsFromEnv.
+	Limits Limits
+
+	// SIC is semantic in-flight coalescing's arm (item 7.0a, sic.go): true makes a Tier-2 miss that is similar
+	// to a question already being generated wait for it, then look in the cache again. The ZERO VALUE IS
+	// OFF, which is today's path. One field feeds both the behaviour and the record's sic label (Ask). Set
+	// once, in main, from sicFromEnv, which refuses it outside configuration 5.
+	SIC bool
+
+	// Similar is the list of running questions SIC waits on. Its zero value is ready to use.
+	Similar coalesce.Similar
+
 	// Counters back GET /stats for the demo's required counters sidebar. In-memory and
 	// process-local; the measurement channel is the evaluation log, never this.
 	Counters Counters
@@ -313,6 +328,7 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		SupportGate: h.SupportGate.String(),
 		MixedLane:   h.LaneBand.Arm(),
 		ScopeArm:    h.scopeArm(),
+		SIC:         h.sicArm(),
 		// search_scope and cache_writes come from the same helpers that choose the path (config.go), so
 		// the label and the behaviour cannot come from two places (item 6.0, ADR-036).
 		SearchScope:     string(h.searchScope()),
@@ -406,147 +422,48 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 	// send no vector, and the service embeds once itself. Retrieval runs in every configuration,
 	// because the generation that follows a miss is handed these chunks.
 	if h.embeds() {
-		embedStart := time.Now()
-		v, err := h.Embed.Query(ctx, req.Question)
-		timings.Embed = time.Since(embedStart)
-		if err != nil {
-			// Degrade to MISS rather than fail. A Tier-2 outage should cost hit rate, not
-			// availability, and a 500 here is an outcome that fits none of the categories
-			// the evaluation counts. vec stays nil, so Retrieve below goes by text.
-			log.Printf("gateway: request_id=%s embed failed, degrading to MISS; retrieving by text: %v", requestID, err)
-		} else {
-			vec = v
-		}
+		vec = h.embedQuestion(ctx, req, &rec, &timings)
 	}
-	retrieveStart := time.Now()
-	got, retrieveErr := h.RAG.RetrieveWithVector(ctx, req.Question, vec, topKServerDefault, req.ProductID)
-	timings.Overlap = time.Since(retrieveStart)
-	if retrieveErr != nil {
-		log.Printf("gateway: request_id=%s retrieve failed, degrading to MISS: %v", requestID, retrieveErr)
-	} else {
-		retrieved = got
-	}
+	retrieved = h.retrieve(ctx, req, vec, &rec, &timings)
 
 	// --- Tier 2: nearest neighbour, then the rule of this configuration (config.go). ---
-	// none: no search. cache or product: configurations 3 and 3', similarity alone (trySimilarity).
-	// namespace: configurations 4 and 5, and the zero value: today's cascade (tryTier2).
-	var t2 tier2Outcome
-	switch h.searchScope() {
-	case SearchNone:
-	case SearchCache, SearchProduct:
-		t2 = h.trySimilarity(ctx, req.ProductID, vec, retrieved, &timings)
-	default:
-		t2 = h.tryTier2(ctx, req.ProductID, vec, retrieved, &timings)
-	}
-	// The field names the FIRST invalidated entry this request met: Tier 1's wins if it set one.
-	if rec.InvalidatedEntryID == "" {
-		rec.InvalidatedEntryID = t2.InvalidatedEntryID
-	}
-
-	// The similarity travels on any judged candidate, served or refused. The overlap travels on a
-	// banded one (sim >= tau), which is a hit unless the support gate then refused it: a SUPPORT or
-	// NOT_SCORED request is a MISS that carries an overlap (interfaces.md §A v0.13).
-	var similarity, sourceOverlap *float64
-	var overlapDecision *bool
-	if t2.Found {
-		s := t2.Candidate.Similarity
-		similarity = &s
-	}
-	if t2.EnteredBand {
-		o := t2.Decision.Overlap
-		sourceOverlap = &o
-		// The counterfactual travels on every banded response. While F-K stands -- theta is not
-		// in the served decision -- that is every TIER2_HIT and every support refusal, and
-		// overlap_decision: false marks a reuse the containment conjunct would have refused.
-		d := t2.Decision.Reuse
-		overlapDecision = &d
-	}
-
-	rec.Similarity, rec.SourceOverlap = similarity, sourceOverlap
-	if t2.QueryLane != "" {
-		lane := string(t2.QueryLane)
-		rec.QueryLane = &lane
-	}
-	rec.SharedSimilarity = t2.SharedSimilarity
-	if t2.SharedCause != "" {
-		cause := t2.SharedCause
-		rec.SharedRefusalCause = &cause
-	}
-	rec.EnteredBand = t2.EnteredBand
-	rec.Tier2SearchFailed = t2.SearchFailed
-	rec.ReuseRule = t2.NSDecision.Rule
-	h.recordCause(&rec, t2, requestID)
-	if retrieved != nil {
-		rec.RetrievedChunkIDs = retrieved.ChunkIDs
-		epoch := retrieved.DatasetEpoch
-		rec.DatasetEpoch = &epoch
-	}
+	// The lookup, the record's Tier-2 fields and the hit itself live in tier2_serve.go, because item 7.0a
+	// runs them from more than one place.
+	t2 := h.lookupTier2(ctx, req.ProductID, vec, retrieved, &timings)
+	view := h.describeTier2(&rec, t2, retrieved)
 
 	// The lane rule AND the support gate decide (the gate only while h.SupportGate is GateOn), through
 	// the one cause: serve only on NONE (reuse.Judgement.Served), never on "no arm refused", which would
 	// serve a stale server.
 	// Containment is computed but not consulted -- it is the baseline being measured against.
 	if t2.Served {
-		modelUsed := modelUsedConstant
-		rec.Cache, rec.EntryID = cacheTier2Hit, t2.Candidate.Entry.EntryID
-		hitScope := t2.HitScope
-		rec.HitScope = &hitScope
-		rec.EntrySources = t2.Candidate.Entry.SourceChunkIDs
-		rec.SetAnswer(t2.Candidate.Entry.Answer)
-		// The three writes a hit makes -- the hit_count bump, the LRU touch and the Tier-1 promotion -- run
-		// only while the run writes to the cache (h.writes(), config.go): the static arm makes none.
-		if h.writes() {
-			// Fire-and-forget, and it must actually BE that. Awaiting it put a Redis round-trip on
-			// the hit path -- inside mu_hit, the quantity the S1 turns on -- to update a
-			// counter no caller reads. Detached from the request context so the write is not
-			// cancelled the moment the response is flushed.
-			go func(entryID string) {
-				bumpCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bumpTimeout)
-				defer cancel()
-				if err := h.Cache.BumpHitCount(bumpCtx, entryID); err != nil {
-					log.Printf("gateway: hit_count bump failed for %s: %v", entryID, err)
-				}
-			}(t2.Candidate.Entry.EntryID)
-			h.touch(ctx, t2.Candidate.Entry.EntryID)
-
-			// Promote into Tier 1: a repeat of THIS query (byte-identical, same product) previously
-			// paid Tier-2's cost (embed + search) every single time, because only the MISS path
-			// wrote Tier 1 -- a Tier-2 hit never did. Fire-and-forget for the same reason as the
-			// hit_count bump above: this must never add a Redis round-trip to the hit path.
-			//
-			// Every Tier-1 key of an entry is recorded in lru:t1keys:{entry_id}, so eviction and purge find
-			// this one. The promotion is written only while t2:{entry_id} exists (interfaces.md §D v0.19).
-			go func(entryID, question, productID, answer, modelUsed string, sources []string) {
-				putCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bumpTimeout)
-				defer cancel()
-				if err := h.Cache.Put(putCtx, question, productID, cache.Entry{
-					Answer:         answer,
-					SourceChunkIDs: sources,
-					ModelUsed:      modelUsed,
-					EntryID:        entryID,
-					Promotion:      true,
-				}); err != nil {
-					log.Printf("gateway: tier-1 promotion failed for %s: %v", entryID, err)
-				}
-			}(t2.Candidate.Entry.EntryID, req.Question, req.ProductID, t2.Candidate.Entry.Answer, modelUsed, t2.Candidate.Entry.SourceChunkIDs)
-		}
-		log.Printf("gateway: request_id=%s cache=TIER2_HIT t_tier1=%s t_embed=%s t_search=%s t_overlap=%s",
-			requestID, timings.Tier1, timings.Embed, timings.Search, timings.Overlap)
-		writeJSON(w, askResponse{
-			Answer:          t2.Candidate.Entry.Answer,
-			Cache:           cacheTier2Hit,
-			LatencyMs:       time.Since(start).Milliseconds(),
-			Similarity:      similarity,
-			SourceOverlap:   sourceOverlap,
-			Sources:         t2.Candidate.Entry.SourceChunkIDs,
-			ModelUsed:       &modelUsed,
-			RequestID:       requestID,
-			Lane:            string(t2.QueryLane),
-			Namespace:       t2.NSDecision.QueryNS, // the shared namespace on a shared hit, else t2.QueryNS
-			ReuseRule:       t2.NSDecision.Rule,
-			OverlapDecision: overlapDecision,
-		})
+		h.serveTier2Hit(ctx, w, req, &rec, t2, view, &timings, start)
 		return
+	}
+
+	// --- Semantic in-flight coalescing (item 7.0a, sic.go). With SIC on, a miss that is similar to a
+	// question whose generation is running waits for it WITHOUT a permit, then looks in the cache again.
+	// The state it may change (a second retrieval after an edit, a second lookup) lives in m; everything
+	// below reads the chunks and the epoch from m, AFTER the wait. ---
+	m := &missState{vec: vec, retrieved: retrieved, t2: t2, view: view}
+	var mine *coalesce.Running // this request's place in the list of running questions, nil if it has none
+	if h.SIC {
+		var end followEnd
+		mine, end = h.followSimilar(ctx, req, t1Key, m, &rec, &timings)
+		// A panic must not leave a question in the list: every similar request would wait for it. End does
+		// nothing the second time, so the normal End after the generation below is not undone by this.
+		defer func() { h.Similar.End(mine, false) }()
+		switch end {
+		case followLeft:
+			// The client left while it waited. Nothing is written, as for a client that left while generating.
+			rec.Cache = cacheAbandoned
+			log.Printf("gateway: request_id=%s abandoned while waiting for a similar question", requestID)
+			return
+		case followHit:
+			h.serveTier2Hit(ctx, w, req, &rec, m.t2, m.view, &timings, start)
+			return
+		}
+		retrieved, view = m.retrieved, m.view
 	}
 
 	// --- Miss: generate under a permit, coalesced, then write BOTH tiers from one identity. ---
@@ -571,10 +488,10 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 	var permitWait *time.Duration
 	var queueDepth *int
 	var generateMS *float64
-	gen, err, shared := h.Generations.Do(coalesceKey, func() (*generation, error) {
+	generate := func() (*generation, error) {
 		permit, err := h.Admission.Acquire(ctx)
 		if err != nil {
-			return nil, err
+			return nil, markLeft(ctx, err)
 		}
 		defer permit.Release()
 		permitWait, queueDepth = &permit.Waited, &permit.QueueDepth
@@ -584,10 +501,17 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		// Hand the service the chunks already retrieved above, so it does not retrieve a second
 		// time. retrievedIDs is nil when retrieval failed, in which case the service
 		// falls back to retrieving for itself rather than generating over nothing.
-		result, err := h.RAG.AnswerWithVector(ctx, req.Question, vec, topKServerDefault, retrievedIDs, req.ProductID)
+		answerCtx, cancelAnswer := withLimit(ctx, h.Limits.Answer)
+		result, err := h.RAG.AnswerWithVector(answerCtx, req.Question, vec, topKServerDefault, retrievedIDs, req.ProductID)
+		cancelAnswer()
 		generateMS = msPtr(time.Since(genStart))
 		if err != nil {
-			return nil, err
+			// The answer's own time limit (limits.go). It wraps no context error, so it is a 502 for the
+			// leader and for every request that shared the run, and never a client that left.
+			if limitRanOut(ctx, answerCtx, h.Limits.Answer, err) {
+				return nil, fmt.Errorf("%w (%s): %v", errAnswerLimit, h.Limits.Answer, err)
+			}
+			return nil, markLeft(ctx, err)
 		}
 
 		// The entry is partitioned by ITS OWN grounding, not by the incoming query's. Those
@@ -752,7 +676,31 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 			Namespace:      writeNS,
 			WriteScope:     string(writeScope),
 		}, nil
-	})
+	}
+
+	// The same words share one run, but only with a run that read text at least as new as this request's
+	// retrieval (DoAt). When the leader's client left, its error carries errLeaderLeft; a request whose
+	// own client is still there then calls DoAt again, and the first caller of the next round leads while
+	// the others share (finding F-D). Every round removes one client that left, so the loop ends. A shed,
+	// an LLM failure and a time limit carry no such mark and are shared, as before.
+	var (
+		gen    *generation
+		err    error
+		shared bool
+	)
+	for {
+		gen, err, shared = h.Generations.DoAt(coalesceKey, epochOf(retrieved), generate)
+		if !(shared && errors.Is(err, errLeaderLeft) && ctx.Err() == nil) {
+			break
+		}
+	}
+
+	// The list is left HERE, after the write-back inside the generation: a follower that wakes must find the
+	// saved answer (done condition 6). answered is whether the leader left one.
+	h.Similar.End(mine, err == nil)
+	if errors.Is(err, errAnswerLimit) {
+		rec.AddTimeout("answer")
+	}
 
 	// t_generate_ms (interfaces.md §H v0.12, ADR-006): non-null iff THIS request's own Answer call was
 	// attempted, successful or not. It is copied here, BEFORE the outcome switch, so that every outcome
@@ -833,15 +781,79 @@ func (h *Handler) Ask(w http.ResponseWriter, r *http.Request) {
 		Answer:          result.Text,
 		Cache:           cacheMiss,
 		LatencyMs:       time.Since(start).Milliseconds(),
-		Similarity:      similarity,
-		SourceOverlap:   sourceOverlap,
+		Similarity:      view.Similarity,
+		SourceOverlap:   view.SourceOverlap,
 		Sources:         result.SourceChunkIDs,
 		ModelUsed:       &modelUsed,
 		RequestID:       requestID,
 		Lane:            string(writeLane),
 		Namespace:       writeNS,
-		OverlapDecision: overlapDecision,
+		OverlapDecision: view.OverlapDecision,
 	})
+}
+
+// embedQuestion embeds the question under its time limit. A failure, a limit that ran out included, returns
+// nil: the request degrades to a MISS and retrieves by text. The time is ADDED to the stage timing, so a
+// second call would not overwrite the first.
+func (h *Handler) embedQuestion(ctx context.Context, req askRequest, rec *telemetry.Record, t *stageTimings) []float32 {
+	start := time.Now()
+	limited, cancel := withLimit(ctx, h.Limits.Embed)
+	v, err := h.Embed.Query(limited, req.Question)
+	cancel()
+	t.Embed += time.Since(start)
+	if err != nil {
+		if limitRanOut(ctx, limited, h.Limits.Embed, err) {
+			rec.AddTimeout("embed")
+		}
+		// Degrade to MISS rather than fail. A Tier-2 outage should cost hit rate, not
+		// availability, and a 500 here is an outcome that fits none of the categories
+		// the evaluation counts. vec stays nil, so Retrieve below goes by text.
+		log.Printf("gateway: request_id=%s embed failed, degrading to MISS; retrieving by text: %v", rec.RequestID, err)
+		return nil
+	}
+	return v
+}
+
+// retrieve runs the retrieval under its time limit. A failure, a limit that ran out included, returns nil:
+// the request degrades to a MISS. The time is added to the stage timing.
+func (h *Handler) retrieve(ctx context.Context, req askRequest, vec []float32, rec *telemetry.Record, t *stageTimings) *ragclient.RetrieveResult {
+	start := time.Now()
+	limited, cancel := withLimit(ctx, h.Limits.Retrieve)
+	got, err := h.RAG.RetrieveWithVector(limited, req.Question, vec, topKServerDefault, req.ProductID)
+	cancel()
+	t.Overlap += time.Since(start)
+	if err != nil {
+		if limitRanOut(ctx, limited, h.Limits.Retrieve, err) {
+			rec.AddTimeout("retrieve")
+		}
+		log.Printf("gateway: request_id=%s retrieve failed, degrading to MISS: %v", rec.RequestID, err)
+		return nil
+	}
+	return got
+}
+
+// errLeaderLeft marks an error that exists because the LEADER's client left (its request context had
+// ended). A follower whose own client is still there must not take it as its own failure: it calls DoAt
+// again (finding F-D).
+var errLeaderLeft = errors.New("generation: the leader's client left")
+
+// markLeft wraps err with errLeaderLeft when ctx, the request's own context, has ended. It leaves an
+// error alone while ctx is alive, so a real failure with a live client is still shared as a failure, and
+// it never wraps a shed: a shed is decided before the context is read and every sharer gets it.
+func markLeft(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil || errors.Is(err, admission.ErrShed) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", errLeaderLeft, err)
+}
+
+// epochOf is the dataset epoch a retrieval read, 0 when there is no retrieval (it failed). Zero is
+// "unknown" to the coalescing group.
+func epochOf(r *ragclient.RetrieveResult) uint64 {
+	if r == nil {
+		return 0
+	}
+	return r.DatasetEpoch
 }
 
 // recordCause copies item 2.3's fields into the evaluation record. It runs BEFORE the miss path, so a

@@ -68,7 +68,8 @@ thesis/
 │       ├── deps/                   dependency map, COW tombstones, one writer goroutine, the epoch reader (epoch.go)
 │       │                                                    → contracts/interfaces.md §E  [C2]  items 4.1, 4.2, 4.4
 │       ├── admission/              permit pool, queue, shed → proposal §6.1
-│       ├── coalesce/               collapses concurrent duplicate misses onto one execution
+│       ├── coalesce/               collapses concurrent duplicate misses onto one execution, and (item 7.0a) lists the
+│       │                           running questions so a similar one can wait for them
 │       ├── ragclient/              pooled gRPC; carries the epoch rag.server stamps → contracts/interfaces.md §B
 │       ├── ragpb/                  generated stubs — `make proto`, gitignored, never hand-edited
 │       ├── embed/                  embedding endpoint       → contracts/interfaces.md §F
@@ -179,7 +180,7 @@ is down the system is down, because the corpus index lives there too.
 ```
 Tier-1   httpapi → cache.tier1
 Tier-2   httpapi → embed → ragclient.Retrieve(vec) → reuse (lane) → cache.tier2 (scoped kNN) → reuse (decide)
-Miss     httpapi → coalesce → admission → ragclient.Answer → ⟦gRPC seam⟧ → rag/ → Ollama
+Miss     httpapi → [SIC wait: coalesce.Similar, then cache.tier2 again] → coalesce → admission → ragclient.Answer → ⟦gRPC seam⟧ → rag/ → Ollama
 ```
 
 **The import graph, as of 2026-10-30, unchanged since 2026-10-28** (`go list` over `gateway/internal/*`, which is where to
@@ -213,7 +214,7 @@ edge should be checked against it.
 | `reuse/` | The C1 decision: lane and namespace from the retrieved chunk IDs, then similarity ∧ namespace ∧ support → one refusal cause; containment is computed only as a logged counterfactual (ADR-019) | Touch Redis, gRPC, or HTTP. It stays infrastructure-free so C1 is falsifiable in isolation |
 | `deps/` | The **only** writer to the dependency records (`dep:*`, `entry:*`), serialized through one goroutine; the copy-on-write snapshot of invalidated `entry_id`s; reaches both tiers only through the `Purger` interface (item 4.1) | Be written from a request goroutine; hold a lock across a Redis round-trip; import a sibling package |
 | `admission/` | The **sole** acquire/release point for a generation permit | Be bypassed by any miss path — one chokepoint, or the queue moves into Ollama, where it is neither counted nor shed (ADR-003) |
-| `coalesce/` | Collapsing concurrent duplicate misses onto one execution; it wraps the `admission/` call, so followers share the leader's result | Hold a permit of its own — `admission/` stays the sole chokepoint |
+| `coalesce/` | Collapsing concurrent duplicate misses onto one execution; it wraps the `admission/` call, so followers share the leader's result. Since item 7.0a it also lists the running questions (`Similar`, same partition and epoch, cosine at least τ) and says whom a similar request must wait for. A same-words caller joins a run only if that run's epoch is the same or newer (`DoAt`) | Hold a permit of its own — `admission/` stays the sole chokepoint. Import a sibling package. Decide whether an answer may be reused — that stays with `reuse/`, run again after the wait |
 | `cache/` | Key normalization, both tiers, and the entry-count bound (`lru:entries`; Redis evicts nothing) | Make a reuse decision — that is `reuse/` |
 | `ragclient/` | Pooled gRPC channel; returns the `dataset_epoch` that `rag.server` stamps (read first, before any text) | Be constructed per request |
 | `testredis/` | The Go tests' Redis connection: reads the address from `GATEWAY_TEST_REDIS` (the throwaway server `make test` starts on port 6390), and refuses a server that holds any search index or any DB 0 key | Be imported by non-test code, or default to `localhost:6379` |
@@ -226,7 +227,7 @@ edge should be checked against it.
 | :--- | :--- | :--- |
 | **Tier-1 hit** | `httpapi → cache.tier1` (hash lookup) | ~ms, no embedding, no search |
 | **Tier-2 hit** | `→ embed → ragclient.Retrieve(vec)` (serial, ADR-037) `→ reuse` lane + namespace `→ cache.tier2` kNN **scoped to that namespace** (one search) `→ reuse.DecideLane → reuse.Thresholds.Judge`. On a serve, the hit-count bump and a Tier-1 promotion run in the background, off the hit path | ~tens of ms: embed plus retrieve (serial since ADR-037; the retrieve no longer embeds), plus one search. The unfiltered short-circuit phase is retired (ADR-004) |
-| **Miss** | `→ coalesce` (one leader per Tier-1 key) `→ admission.Acquire → ragclient.Answer` (it sends the chunk IDs already retrieved, so Python grounds on them and does not retrieve again) `→ LLM →` write back **both** tiers + `t1_key` + epoch `→ cache.TrimToCapacity` (deletes both tiers of each victim) | seconds |
+| **Miss** | with `SIC=on` (configuration 5, off by default): a request similar to a running question waits for it, with no permit, then `→ cache.tier2` again (the SIC wait, ADR-040; it comes before `coalesce`). Then `→ coalesce` (one leader per Tier-1 key and per epoch) `→ admission.Acquire → ragclient.Answer` (it sends the chunk IDs already retrieved, so Python grounds on them and does not retrieve again) `→ LLM →` write back **both** tiers + `t1_key` + epoch `→ cache.TrimToCapacity` (deletes both tiers of each victim) | seconds |
 | **Shed** | permit unavailable inside budget → `503 busy, retry` | counted as graceful degradation, never as served load |
 | **Invalidation** | `rag.edit` (embed, write text + vector, advance the epoch) → `POST /invalidate` (loopback only) → `deps.InvalidateWait(event)` → channel → single writer → `SMEMBERS dep:{chunk}` → COW swap of the tombstones → `Purger.PurgeEntry` per entry (both tiers) → `DEL entry:E` → `SREM dep:{chunk}` of the purged entries only (a failed one stays findable). The reply comes after the purge (items 4.1, 4.4). A hit checks the snapshot after it reads Redis | — |
 

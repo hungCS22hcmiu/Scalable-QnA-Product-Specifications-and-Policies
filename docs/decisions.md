@@ -42,7 +42,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | :--- | :--- | :--- | :--- |
 | ADR-001 | Load generation is co-hosted; a co-hosted figure is a bound, an indicative reading or nothing, never a ceiling | in force (one open item: how 7.5 measures μ_gen) | none — no runs yet; relabels the 2026-09-06 μ_hit probes; supersedes the off-box wording in the k6 files, two Makefile banners and `experiments/README.md`, and the "lower bound on h*" wording in CLAUDE.md, super-plan.md and Final_Proposal.md (stale until the author edits it) |
 | ADR-002 | `v1` draws from six Amazon-PQA leaves mapped onto four departments | in force (its return windows and "~13 documents" are partly amended by ADR-012; its four departments and six leaves are amended for `v2` by ADR-035: nine departments, 15 leaves; `v1` stays as drawn) | none — no runs yet |
-| ADR-003 | The generation envelope serves one slot; the admission pool bounds queueing, not memory | in force | no `run_id`; relabels μ_gen as a one-slot planning figure; voids the spike grid's `NUM_PARALLEL` axis |
+| ADR-003 | The generation envelope serves one slot; the admission pool bounds queueing, not memory | in force (its waiting limit does not hold for a SIC follower: amended for `SIC=on` by ADR-040) | no `run_id`; relabels μ_gen as a one-slot planning figure; voids the spike grid's `NUM_PARALLEL` axis |
 | ADR-004 | The unfiltered Tier-2 phase is retired in code | in force | none — no runs yet; logs written before the 1.3 commit carry the old meanings under the same keys |
 | ADR-005 | Served answer text is stored content-addressed in `raw/answers/` | in force | none — no runs yet; a log written before the 1.5 commit has no answer store and cannot be judged |
 | ADR-006 | `t_generate_ms` means "this request's own `Answer` call was attempted" | in force (one open item: the 1 ms threshold) | none — no runs yet; ABANDONED and GENERATION_FAILED records' `t_generate_ms` is null before the F-H commit and not comparable across it, and any derived overhead is not either |
@@ -79,6 +79,7 @@ warning. Writing the entry is the only trace such a change leaves.
 | ADR-037 | The gateway embeds each question once and passes the vector to retrieval | decided (the author, by approving the design of the trail `docs/work/2026-11-29-embed-once/`, 2026-11-29; built in the same trail, `interfaces.md` v0.41) | none — no run_id; hits, misses, causes and false hits of the seven runs stand; their `t_embed_ms`, `t_overlap_ms` and `t_total_ms` do not pool with any later run |
 | ADR-038 | The generator states each case the facts give, and a refusal is kept apart from a real answer | decided (the author, in chat, 2026-11-29; a quick fix outside the task flow, at the author's request) | none — no run_id is a headline run; the seven exploratory runs in experiments/results/ used the old prompt (7a6acf97…), so their generated answers do not pool with any run after this change |
 | ADR-039 | The judge's floor is measured again on `v2`, and the two headline points are labelled by hand | decided (the author, in chat, 2026-11-30: 300 hits a point, 3′ not audited, seed 39); built in item 6.2's trail, `design.md` §3 D3; its rules enter the green-rule entry before the first cell | none — no sweep point exists; ADR-026's floor stays the floor of every `v1` run |
+| ADR-040 | Semantic in-flight coalescing (SIC) is an arm, off by default and in configuration 5 only; the same-words rule compares epochs; a client that leaves no longer fails the others; four time limits | decided (the author, by approving the design of the trail `docs/work/2026-12-03-semantic-coalescing/`, 2026-12-04; built in the same trail, `interfaces.md` v0.43; amends ADR-003 for `SIC=on` only) | none — no sweep point exists. The seven runs in `experiments/results/` are configuration 4, sent one question at a time: nothing was coalesced and no epoch changed. Two hold a call the new limits would have cut (an embedding of 19.9 s in `2026-11-14T02-18-25_cfg4_scope-on`, an answer of 30.3 s in `2026-11-01T21-17-56_cfg4_judgecost`); they stay as recorded, and the rule covers runs made after this task |
 
 ---
 
@@ -3003,3 +3004,41 @@ docs/work/2026-11-18-config-sweep/ (`design.md` §3 D3)*
 - **Limits:** one labeller, the author, for both parts; Part B has no reference check; within `v2`, the floor's carry-over
   across τ is still assumed, and the per-family numbers show it only roughly.
 - **Invalidates:** none — no sweep point exists. ADR-026's floor stays the floor of every `v1` run, and stays recorded.
+
+### ADR-040 — Semantic in-flight coalescing is an arm, and four time limits join the gateway
+**Decided (method)** · 2026-12-04 · the author, by approving the design of the trail docs/work/2026-12-03-semantic-coalescing/ · *super-plan.md item 7.0a; ADR-003, ADR-036; `contracts/interfaces.md` §H (v0.43)*
+
+- **SIC is an arm, `SIC=on|off`, off by default, and only in configuration 5.** With it on, a Tier-2 miss that is similar to a
+  question being generated waits for that answer, without a permit, and then runs the normal Tier-2 lookup again. "Similar"
+  means the same namespace, the same epoch at retrieval and a similarity of at least the run's τ. The gateway stops at start
+  unless `CONFIG_ID` is 5, cache writes are on and the scope arm is off, so a stray `SIC=on` stops a sweep cell instead of
+  changing it. SIC has no threshold of its own.
+- **A follower never copies an answer.** It looks in the cache again, so whether an answer may be reused is still decided by
+  the Tier-2 rule in `reuse/`. It waits again only if the leader left no answer or an edit landed, and all its waits together
+  last at most 20 s. A fallback answer, or a refusal by the support gate, is not waited for twice: the follower generates.
+- **A queued request does not look in the cache again before it generates.** It was designed, built and then removed at the
+  review (2026-12-04, the author): a simulation (not citable) showed it saved at most about 0.4 LLM runs in a burst and answered
+  nobody more, and it never made an answer safer.
+- **The list is left after the write-back.** A follower that wakes always finds the saved answer (checked: a search right
+  after `PutTier2` found the new entry 200 times out of 200 on the throwaway Redis).
+- **The same-words rule compares epochs.** A request joins a running generation only if that run's epoch is the same or newer,
+  and a request with no epoch (its retrieval failed) joins only another one with none. Before this, a question asked just
+  after an edit could join a run that started before it and get the old answer. This holds in every configuration.
+- **A client that leaves no longer fails the others (finding F-D).** A request that shares a run, and whose own client is
+  still there, calls the group again when the leader's client left. The first one leads and the others share. A shed, a
+  real LLM failure and a time limit are still shared, as before.
+- **Four time limits.** Embedding 5 s (was 60 s), retrieval 15 s (was none), LLM answer 30 s (was 120 s) and the SIC wait 20 s.
+  The first three are on when `RUN_ID` is unset (the demo) and off in a measured run unless `TIME_LIMITS=on`: in one recorded
+  run a first embedding after the models loaded took 19.9 s, and with the limit on that run would not count. A limit that
+  ran out is marked in the record (`timeouts`), and a run with any such record is not admissible (run rule 13). A SIC wait
+  that runs out is only marked in `sic_outcome`.
+- **Records.** Every record names the arm (`sic`). A request that waited says how it ended and for how long
+  (`sic_outcome`, `sic_wait_ms`), because a `TIER2_HIT` after a wait holds waiting time and must stay out of a hit-latency
+  figure.
+- **Amends ADR-003 for `SIC=on` only.** "Admitted latency is at most (1 + q) service times" no longer holds for a follower, which
+  can wait for leaders and then again for a permit.
+- **Not claimed:** any speed, shed-rate or LLM-saving number (item 7.4a measures those); how often a follower can really reuse
+  the answer (the draft assumed 85 %, and the support gate may make it much lower).
+- **Invalidates:** none — no sweep point exists. The seven runs in experiments/results/ stand (configuration 4, one question at
+  a time, nothing coalesced, no epoch change). Two hold a call that the new limits would have cut, and stay as recorded; the
+  rule covers runs made after this task.

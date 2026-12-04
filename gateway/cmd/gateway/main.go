@@ -257,6 +257,66 @@ func writesFromEnv(lookup func(string) (string, bool), id int) (writesOff bool, 
 	return set && v == "off", nil
 }
 
+// sicFromEnv reads the SIC arm (item 7.0a, ADR-040): SIC is "on" or "off" in os.LookupEnv's shape, unset
+// meaning "off". Set-but-empty, "ON", "1" and every other value are errors that name the variable and the
+// value. "on" needs configuration 5 (CONFIG_ID), cache writes on (writesOff false) and the scope arm off
+// (scopeOn false), and each refusal names the variable that is wrong: a SIC wait reuses what a leader wrote,
+// so it means nothing without writes, and only configuration 5 has the epoch source it compares. The sweep
+// runs configurations 1 to 4, so a stray SIC=on stops it here instead of changing a cell. Pure, on
+// writesFromEnv's pattern. On error on is false.
+func sicFromEnv(lookup func(string) (string, bool), id int, writesOff, scopeOn bool) (on bool, err error) {
+	v, set := lookup("SIC")
+	if !set {
+		return false, nil
+	}
+	if v != "on" && v != "off" {
+		return false, fmt.Errorf("SIC=%q is not \"on\" or \"off\" (unset means \"off\"): the arm is chosen for the "+
+			"whole run, so a value that is almost right stops the gateway", v)
+	}
+	if v == "off" {
+		return false, nil
+	}
+	if id != 5 {
+		return false, fmt.Errorf("SIC=on needs CONFIG_ID=5, and CONFIG_ID is %d: only configuration 5 has the epoch "+
+			"source a waiting request compares (unset SIC, or set CONFIG_ID=5)", id)
+	}
+	if writesOff {
+		return false, errors.New("SIC=on needs cache writes on, and CACHE_WRITES is \"off\": a waiting request reuses " +
+			"what the leader wrote (unset CACHE_WRITES, or unset SIC)")
+	}
+	if scopeOn {
+		return false, errors.New("SIC=on needs the scope arm off, and SCOPE_ARM is \"on\": the two have not been " +
+			"combined (set SCOPE_ARM=off, or unset SIC)")
+	}
+	return true, nil
+}
+
+// limitsFromEnv reads the time limits (item 7.0a, ADR-040): TIME_LIMITS is "on", "off" or unset, in
+// os.LookupEnv's shape. Unset means "on" when RUN_ID is unset or empty (the demo) and "off" otherwise (a
+// measured run), because a slow call there costs only time while a limit would void the run. "off" sets
+// Embed, Retrieve and Answer to zero (no limit) and keeps SICWait: the SIC wait does not depend on this
+// switch. Anything else, the empty string included, is an error that names the variable. Pure.
+func limitsFromEnv(lookup func(string) (string, bool)) (httpapi.Limits, error) {
+	v, set := lookup("TIME_LIMITS")
+	if set && v != "on" && v != "off" {
+		return httpapi.Limits{}, fmt.Errorf("TIME_LIMITS=%q is not \"on\" or \"off\" (unset means \"on\" without RUN_ID "+
+			"and \"off\" with it): the switch is chosen for the whole run, so a value that is almost right stops "+
+			"the gateway", v)
+	}
+	if !set {
+		runID, _ := lookup("RUN_ID")
+		v = "on"
+		if runID != "" {
+			v = "off"
+		}
+	}
+	limits := httpapi.DefaultLimits
+	if v == "off" {
+		limits.Embed, limits.Retrieve, limits.Answer = 0, 0, 0
+	}
+	return limits, nil
+}
+
 // scopeArmDefault is the scope arm when SCOPE_ARM is unset. It is "off" until the adoption rule of the
 // item 6.0a trial (design.md section 1) says otherwise, and the decision is an ADR (ADR-031).
 const scopeArmDefault = "off"
@@ -336,6 +396,10 @@ type runCounts struct {
 	// Tier2SearchFailures counts records marked tier2_search_failed: a Tier-2 search returned an error
 	// and the request degraded to a MISS that looks like a colder cache (interfaces.md §H rule 12).
 	Tier2SearchFailures int64
+
+	// TimeLimits counts records marked with a time limit that ran out: an embedding, a retrieval or an
+	// answer (interfaces.md §H rule 13). The request went on as a normal miss and looks like one.
+	TimeLimits int64
 }
 
 // finishRun closes the evaluation log and then decides whether the run is admissible. Both in one
@@ -352,6 +416,7 @@ func finishRun(l *telemetry.Logger) (closeErr, verdict error) {
 		CloseErr:       closeErr,
 
 		Tier2SearchFailures: l.Tier2SearchFailures(),
+		TimeLimits:          l.TimeLimitRecords(),
 	})
 	return closeErr, verdict
 }
@@ -377,6 +442,9 @@ func incomplete(c runCounts) error {
 	}
 	if c.Tier2SearchFailures > 0 {
 		why = append(why, fmt.Sprintf("%d request(s) hit a Tier-2 search error (interfaces.md §H rule 12)", c.Tier2SearchFailures))
+	}
+	if c.TimeLimits > 0 {
+		why = append(why, fmt.Sprintf("%d request(s) ran into a time limit (interfaces.md §H rule 13)", c.TimeLimits))
 	}
 	if c.CloseErr != nil {
 		why = append(why, fmt.Sprintf("the evaluation log did not close cleanly: %v", c.CloseErr))
@@ -503,6 +571,17 @@ func main() {
 		log.Fatalf("gateway: %v", err)
 	}
 	writesOff, err := writesFromEnv(os.LookupEnv, configID)
+	if err != nil {
+		log.Fatalf("gateway: %v", err)
+	}
+	// SIC and the time limits (item 7.0a, ADR-040), for the same reason and in the same place: a SIC=on in a
+	// sweep cell, or a misspelt TIME_LIMITS, must stop the process before it opens Redis or leaves a run
+	// directory behind.
+	sicOn, err := sicFromEnv(os.LookupEnv, configID, writesOff, scopeOn)
+	if err != nil {
+		log.Fatalf("gateway: %v", err)
+	}
+	timeLimits, err := limitsFromEnv(os.LookupEnv)
 	if err != nil {
 		log.Fatalf("gateway: %v", err)
 	}
@@ -674,6 +753,10 @@ func main() {
 	handler.ConfigID = configID
 	handler.ProductBaseline = productBaseline
 	handler.WritesOff = writesOff
+	// SIC and the limits are set HERE, beside the other fields and not inside `if configID == 5` below: the
+	// time limits apply to every configuration, and sicFromEnv has already refused SIC outside 5.
+	handler.SIC = sicOn
+	handler.Limits = timeLimits
 	handler.Mutation = mutation
 	handler.SupportGate = supportGate
 	// The scope arm: ONE field steers the second search and the shared write and labels every record's
@@ -709,6 +792,9 @@ func main() {
 	// H v0.39), so a label that did not reach the handler shows up as a mismatch.
 	log.Printf("gateway: config_id=%d search_scope=%s cache_writes=%s",
 		handler.ConfigID, handler.SearchScopeName(), handler.CacheWritesName())
+	// Also read back from the handler. run_manifest.py reads the sic arm from this line, and a stray
+	// TIME_LIMITS=on shows here: a timeout then makes the run INCOMPLETE (interfaces.md H rule 13).
+	log.Printf("gateway: sic=%s time_limits=%s", handler.SICName(), handler.TimeLimitsName())
 	log.Printf("gateway: a measured run starts on a cache it wrote itself: empty t1:, t2: and lru: first\n" +
 		"         (interfaces.md rule 11). Records carry support_gate so a log names its arm.")
 

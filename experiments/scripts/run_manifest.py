@@ -46,12 +46,14 @@ ARM_KEYS = (
     "scope_arm",
     "search_scope",
     "cache_writes",
+    "sic",
 )
 # `scope_arm` exists from item 6.0a, and `search_scope` and `cache_writes` from item 6.0 (interfaces.md H v0.39).
 # A run from before one of them has no such key in its records or its log, and its arms stay without it; a run that
 # has it in one place must have it in the other, and the two must agree. (Read as a reader of an old log: no
 # `search_scope` is "namespace" and no `cache_writes` is "on", but the manifest records what the run said.)
-OPTIONAL_ARM_KEYS = ("scope_arm", "search_scope", "cache_writes")
+# `sic` (semantic in-flight coalescing, item 7.0a, interfaces.md H v0.43) is optional the same way: no key reads as "off".
+OPTIONAL_ARM_KEYS = ("scope_arm", "search_scope", "cache_writes", "sic")
 # The arms the gateway's start log also states, and that a record must agree with.
 LOG_ARM_KEYS = (
     "support_gate",
@@ -59,6 +61,7 @@ LOG_ARM_KEYS = (
     "scope_arm",
     "search_scope",
     "cache_writes",
+    "sic",
 )
 HITS = ("TIER1_HIT", "TIER2_HIT")
 MANIFEST_VERSION = 1
@@ -252,6 +255,13 @@ def parse_gateway_log(text: str, run_id: str) -> dict:
     )
     if cache_writes is not None:
         out["cache_writes"] = cache_writes
+    # From item 7.0a one more start-up line reads `sic=… time_limits=…`. An older log has none, and then the
+    # key is left out.
+    sic = _single(
+        r"gateway: sic=(on|off) time_limits=(?:on|off)\b", text, "sic", optional=True
+    )
+    if sic is not None:
+        out["sic"] = sic
     return out
 
 

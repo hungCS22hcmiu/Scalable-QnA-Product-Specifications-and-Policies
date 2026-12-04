@@ -1,0 +1,13 @@
+--- FAIL: TestLimitIsNotBlamedForAnOrdinaryFailure (0.01s)
+    --- FAIL: TestLimitIsNotBlamedForAnOrdinaryFailure/embed (0.01s)
+        limits_test.go:170: record of Ask("Is the Aurora kettle cordless?"): timeouts = [embed], want the key absent
+        limits_test.go:172: TimeLimitRecords = 1, want 0
+    --- FAIL: TestLimitIsNotBlamedForAnOrdinaryFailure/retrieve (0.00s)
+        limits_test.go:170: record of Ask("Is the Aurora kettle cordless?"): timeouts = [retrieve], want the key absent
+        limits_test.go:172: TimeLimitRecords = 1, want 0
+    --- FAIL: TestLimitIsNotBlamedForAnOrdinaryFailure/answer (0.00s)
+        limits_test.go:170: record of Ask("Is the Aurora kettle cordless?"): timeouts = [answer], want the key absent
+        limits_test.go:172: TimeLimitRecords = 1, want 0
+FAIL
+FAIL	github.com/hung/thesis/gateway/internal/httpapi	0.597s
+FAIL

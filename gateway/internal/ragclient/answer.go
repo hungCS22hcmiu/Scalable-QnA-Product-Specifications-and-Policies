@@ -5,8 +5,18 @@ import (
 	"errors"
 	"io"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/hung/thesis/gateway/internal/ragpb"
 )
+
+// IsDeadline reports whether err is a gRPC DEADLINE_EXCEEDED status. The gateway sets a time limit on a call
+// with a context; the server can report that deadline a moment before the client's own timer fires, so the
+// caller cannot rely on its context alone to tell a limit that ran out from some other failure.
+func IsDeadline(err error) bool {
+	return status.Code(err) == codes.DeadlineExceeded
+}
 
 // AnswerResult is the terminal AnswerChunk's payload, accumulated from the stream.
 type AnswerResult struct {

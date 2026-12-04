@@ -155,6 +155,10 @@ step's Result.
 
 ## Phase 3b — Before the first cell (the executor, continued)
 
+Paused again 2026-12-03 for item 7.0a (the author), before any cell. `STAGE` stays `build`; `.claude/state/active-task`
+is set back to this task after 7.0a's `/done`, or when 7.0a moves to Future work.
+Resumed 2026-12-04: 7.0a is done (ADR-040), and this is the active task again. Step 3.4 is next.
+
 - [ ] 3.4 **STOP** until the author writes here that the supervisor's answer leaves the dataset, the metrics and the
   judge as §2 names them. If it changes one of them, the design changes first.
   - Pass: the author's line, dated
